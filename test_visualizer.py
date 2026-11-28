@@ -2,8 +2,9 @@
 
 import io
 import os
+import sys
 import unittest
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -17,6 +18,33 @@ import voice_chat
 class VisualizerTests(unittest.TestCase):
     def setUp(self):
         self.monitor = VoiceMonitor("Calypso")
+
+    def test_debug_uses_plain_text_even_with_an_interactive_terminal(self):
+        with patch.dict(os.environ, TYPESAFE_API_KEY="offline-test"):
+            import main
+            import cli
+
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+
+        agent = Mock()
+        with (
+            redirect_stdout(Terminal()) as out, redirect_stderr(Terminal()) as err,
+            patch.object(main, "assistant", return_value=nullcontext((agent, None, None))) as audio,
+            patch("main.time.sleep", side_effect=KeyboardInterrupt),
+            patch.object(main.jev, "close"),
+        ):
+            main.run_assistant(debug=True)
+            audio.assert_called_once_with(True, None)
+            agent.on_heard.call_args.args[0]("Testing")
+            self.assertIn("You: Testing", out.getvalue())
+            for command in ("say", "transcribe"):
+                with patch.object(sys, "argv", ["calypso-cli", "--debug", command, "--visualizer", "hello"]):
+                    with patch.object(cli, command, return_value="dictated") as run:
+                        cli.main()
+                        self.assertIsNone(run.call_args.args[-1])
+            self.assertNotIn("\x1b", out.getvalue() + err.getvalue())
 
     def test_mic_taps_the_original_callback_and_honours_both_mute_paths(self):
         mic = ScopeMic(self.monitor)

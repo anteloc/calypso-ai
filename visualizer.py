@@ -1,10 +1,12 @@
 """A scrolling, two-channel terminal oscilloscope for Calypso's live audio."""
 
 import math
+import os
 import sys
 import time
 from collections import deque
 from contextlib import contextmanager
+from tempfile import TemporaryFile
 
 import numpy as np
 from moonshine_voice import MicTranscriber, TextToSpeech
@@ -16,11 +18,17 @@ from rich.text import Text
 WINDOW = 6  # Seconds shared by both traces.
 BINS_PER_SECOND = 256
 AQUA = "#55dfd0"
+LIGHT_GREY = "#c4c9ce"
 AMBER = "#ffba75"
 GRID = "#526675"
 BRAILLE = ((1, 2, 4, 64), (8, 16, 32, 128))
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
-STATUS = {"Listening": ("●", AQUA), "Speaking": ("●", AMBER), "Replay complete": ("✓", AQUA)}
+STATUS = {
+    "Standby": ("○", LIGHT_GREY),
+    "Listening": ("●", AQUA),
+    "Speaking": ("●", AMBER),
+    "Replay complete": ("✓", AQUA),
+}
 
 
 class Trace:
@@ -171,40 +179,43 @@ def align_ends(left, right, width):
 
 
 class VoiceMonitor:
-    def __init__(self, name, title="VOICE MONITOR"):
+    def __init__(self, name, title="VOICE MONITOR", *, wake_phrase=None):
         self.name = name
         self.title = title
+        self.wake_phrase = wake_phrase
+        self.is_awake = lambda: wake_phrase is None
+        self.message = ""
         self.user = Trace()
         self.voice = Trace()
         self.idle_phase = "Loading"
         self.activities = {}
         self.started = time.monotonic()
-        self.live = None
 
     @property
     def phase(self):
         return next(reversed(self.activities.copy().values()), self.idle_phase)
 
-    def show(self, console, *, transient=True):
-        self.live = Live(
-            self, console=console, refresh_per_second=15, transient=transient,
-            redirect_stdout=sys.stdout.isatty(), redirect_stderr=sys.stderr.isatty(),
-        )
-        self.live.start(refresh=True)
+    def loading(self, fraction, name):
+        self.message = f"Loading {name}… {fraction:.0%}"
+
+    def show_message(self, text):
+        lines = text.rstrip().splitlines()
+        if lines:
+            self.message = "".join(char for char in lines[-1] if char.isprintable())
 
     @contextmanager
     def command_output(self):
-        """Shell commands inherit the actual terminal and may draw their own UI."""
-        if self.live is None:
-            yield
-            return
-        console = self.live.console
-        self.live.stop()
-        console.print(Text("◆  Running command", style="bright_magenta"))
-        try:
-            yield
-        finally:
-            self.show(console)
+        """Keep the last line of terminal-bound command output for the panel."""
+        self.message = ""
+        with activity(self, "Running command"), TemporaryFile(mode="a+b") as output:
+            streams = {name: output for name in ("stdout", "stderr") if getattr(sys, name).isatty()}
+            try:
+                yield streams
+            finally:
+                # Read only the tail. A background process may still own this file.
+                size = output.seek(0, os.SEEK_END)
+                output.seek(max(0, size - 4096))
+                self.show_message(Text.from_ansi(output.read(4096).decode(errors="replace")).plain)
 
     def __rich_console__(self, console, options):
         width = max(1, options.max_width - 4)  # Panel border and padding.
@@ -213,6 +224,9 @@ class VoiceMonitor:
         now = time.monotonic()
         elapsed = int(now - self.started)
         phase = self.phase
+        awake = self.is_awake()
+        if phase == "Listening" and not awake:
+            phase = "Standby"
         if phase == "Preparing voice" and self.voice.bins and self.voice.bins[-1][0] > now - 0.10:
             phase = "Speaking"
         glyph, phase_color = STATUS.get(phase, (SPINNER[int(now * 8) % len(SPINNER)], "bright_magenta"))
@@ -237,10 +251,13 @@ class VoiceMonitor:
                 title.append("  /  " + source, GRID)
             lines.append(align_ends(title, meter, width))
             lines.extend(waveform(low, high, rows, color))
-            if not compact:
+            if not compact or (trace is self.user and self.wake_phrase is not None):
                 caption = "› " + trace.caption if trace.caption else " "
-                lines.append(Text(caption, style="italic", no_wrap=True, overflow="ellipsis"))
+                style = "italic"
                 if trace is self.user:
+                    style += f" {AQUA if awake else LIGHT_GREY}"
+                lines.append(Text(caption, style=style, no_wrap=True, overflow="ellipsis"))
+                if trace is self.user and not compact:
                     lines.append(Text("─" * width, style=GRID))
         scale = Text(f"−{WINDOW} s", style=GRID)
         if width >= 38:
@@ -251,14 +268,37 @@ class VoiceMonitor:
         heading = Text("◉  CALYPSO", style="bold default")
         if width >= 35:
             heading.append("  /  " + self.title, "default")
-        yield Panel(Group(*lines), title=heading, title_align="left", border_style=GRID)
+        footer = None
+        if self.wake_phrase is not None:
+            if self.message:
+                lines.append(Text(self.message, no_wrap=True, overflow="ellipsis"))
+            hint = f'Say “{self.wake_phrase}” to wake  ·  ' if phase == "Standby" else ""
+            footer = Text(hint + "Ctrl+C to stop")
+            footer.truncate(width, overflow="ellipsis")
+        yield Panel(
+            Group(*lines), title=heading, title_align="left", subtitle=footer,
+            subtitle_align="right", border_style=GRID,
+        )
+
+
+class AssistantLive(Live):
+    """Put redirected library messages inside the widget too."""
+
+    def process_renderables(self, renderables):
+        for item in renderables:
+            if isinstance(item, Text):
+                self.get_renderable().show_message(item.plain)
+        return super().process_renderables([])
 
 
 @contextmanager
-def voice_monitor(name, enabled=True, *, file=None, replay=False):
+def voice_monitor(name, enabled=True, *, file=None, replay=False, wake_phrase=None):
     stream = sys.stdout if file is None else file
+    if not enabled or not stream.isatty():
+        yield None
+        return
     console = Console(file=stream, highlight=False)
-    if not enabled or not stream.isatty() or not console.is_interactive:
+    if not console.is_interactive:
         yield None
         return
     try:
@@ -266,9 +306,11 @@ def voice_monitor(name, enabled=True, *, file=None, replay=False):
     except UnicodeEncodeError:
         yield None
         return
-    monitor = VoiceMonitor(name, "SCRIPTED REPLAY" if replay else "VOICE MONITOR")
-    monitor.show(console, transient=not replay)
-    try:
+    monitor = VoiceMonitor(name, "SCRIPTED REPLAY" if replay else "VOICE MONITOR", wake_phrase=wake_phrase)
+    fullscreen = wake_phrase is not None
+    display = AssistantLive if fullscreen else Live
+    with display(
+        monitor, console=console, screen=fullscreen, refresh_per_second=15, transient=not replay,
+        redirect_stdout=sys.stdout.isatty(), redirect_stderr=sys.stderr.isatty(),
+    ):
         yield monitor
-    finally:
-        monitor.live.stop()

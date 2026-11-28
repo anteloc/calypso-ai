@@ -1,13 +1,18 @@
 """Drive the real Moonshine dialog with text, a manual clock and local Jev decisions."""
 
+import io
 import os
 import unittest
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext, redirect_stdout
 from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
+
+from rich.color import Color
+from rich.console import Console
+from visualizer import AQUA, LIGHT_GREY, VoiceMonitor
 
 with patch.dict(os.environ, TYPESAFE_API_KEY="offline-test"):
     import main
@@ -63,6 +68,33 @@ class ConversationTests(unittest.TestCase):
             self.patience.on_line_started(None)
             self.agent.handle_utterance(line)
             self.assertEqual(self.errors, [])
+
+    def test_assistant_caption_tracks_waking_and_sleeping_between_stt_updates(self):
+        monitor = VoiceMonitor(main.NAME, wake_phrase=main.TRIGGER)
+        console = Console(width=80, height=24)
+        monitor.user.set_caption("A partial sentence")
+
+        def caption_color():
+            return next(segment.style.color for segment in console.render(monitor) if "A partial sentence" in segment.text)
+
+        def conversation(_seconds):
+            self.assertEqual(caption_color(), Color.parse(LIGHT_GREY))
+            self.hear(main.TRIGGER)
+            self.assertEqual(caption_color(), Color.parse(AQUA))
+            self.hear("forget it")
+            self.assertEqual(caption_color(), Color.parse(LIGHT_GREY))
+            raise KeyboardInterrupt
+
+        audio = (self.agent, self.patience, self.mic_muting.append)
+        with (
+            patch.object(main, "voice_monitor", return_value=nullcontext(monitor)),
+            patch.object(main, "assistant", return_value=nullcontext(audio)),
+            patch.object(self.agent, "start_listening"),
+            patch("main.time.sleep", side_effect=conversation),
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            main.run_assistant()
+        self.assertEqual(output.getvalue(), "")
 
     def test_consecutive_questions_and_ordered_scripts(self):
         self.steps = [

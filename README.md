@@ -37,7 +37,9 @@ uv run voice_chat.py --agent codex # Talk to an installed Codex, Claude, or Copi
 
 The cyan **YOU** trace follows the microphone. The amber **VOICE OUT** trace follows the samples sent to the speaker. Both scroll across the same six seconds, with the newest sound at the right. Captions show what Calypso heard and said, and the status shows when she's listening, thinking, or speaking. A quiet microphone or a pause in playback leaves a flat trace.
 
-The monitor opens automatically in an interactive Unicode terminal. Add `--no-visualizer` to either live command for the plain transcript. For standalone speech or dictation, use `calypso-cli say --visualizer "Hello"` or `calypso-cli transcribe --visualizer`. Their display uses stderr so you can still pipe the transcript to a file.
+The assistant uses a single full-screen widget in an interactive Unicode terminal. In **Standby**, Calypso still transcribes speech and shows it in light grey beneath the microphone waveform. When the wake phrase opens a conversation, the user caption turns cyan, including partial sentences. It returns to grey when the conversation ends.
+
+`--debug` always uses plain text, even if you request a visualizer. Add `--no-visualizer` to either live command for the plain transcript without debugging. For standalone speech or dictation, use `calypso-cli say --visualizer "Hello"` or `calypso-cli transcribe --visualizer`. Their display uses stderr so you can still pipe the transcript to a file.
 
 ## Set her up
 

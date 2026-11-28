@@ -109,16 +109,17 @@ def main():
             calypso.run_assistant(args.debug, not args.no_visualizer)
             return
         calypso.setup(args.debug)
+        visualize = args.visualizer and not args.debug
         if args.subcommand == "say":
             text = sys.stdin.read() if args.text is None else args.text
             if text.strip():
-                with voice_monitor(calypso.NAME, args.visualizer, file=sys.stderr) as monitor:
+                with voice_monitor(calypso.NAME, visualize, file=sys.stderr) as monitor:
                     say(text.strip(), monitor)
         else:
             # Only the sentence goes to stdout, for files and pipes; everything
             # else she prints, like what she hears and says, goes to stderr.
             with contextlib.redirect_stdout(sys.stderr):
-                with voice_monitor(calypso.NAME, args.visualizer, file=sys.stderr) as monitor:
+                with voice_monitor(calypso.NAME, visualize, file=sys.stderr) as monitor:
                     sentence = transcribe(args.prompt, args.debug, monitor)
             if sentence is None:
                 sys.exit(1)

@@ -327,12 +327,13 @@ def converse(d, patience, mute):
             # Only the configured script is shell source. All speech travels as data.
             mute(True)  # Keep the script's audio out of the next ask's input queue.
             try:
-                with patience.monitor.command_output() if patience.monitor else contextlib.nullcontext():
+                output = patience.monitor.command_output() if patience.monitor else contextlib.nullcontext({})
+                with output as streams:
                     subprocess.run(
                         step["run"], shell=True, check=True, stdin=subprocess.DEVNULL,
                         env=os.environ | answers | {
                             "speech": speech, "user_name": CONFIG["user_name"], "assistant_name": NAME,
-                        },
+                        }, **streams,
                     )
             except (OSError, subprocess.CalledProcessError) as error:
                 log.error("Command %r, run step %d failed: %s", command["description"], index, error)
@@ -386,9 +387,14 @@ def assistant(debug=False, monitor=None):
         .use_text_to_speech(voice)
         .use_mic_transcriber(mic)
         .beeps(debug)  # The "got it" and "didn't get that" tones.
-        .on_progress(lambda fraction, name: print(f"Loading {name}... {fraction:.0%}"))
-        .on_said(lambda text: print(f"{NAME}: {text}"))
     )
+    if monitor and monitor.wake_phrase is not None:
+        agent.on_progress(monitor.loading)
+        voice.on_progress(monitor.loading)
+        mic.on_progress(monitor.loading)
+    else:
+        agent.on_progress(lambda fraction, name: print(f"Loading {name}... {fraction:.0%}"))
+        agent.on_said(lambda text: print(f"{NAME}: {text}"))
     patience = Patience(agent, monitor)
     mic.add_listener(patience)
     try:
@@ -411,15 +417,20 @@ def configured_voice(monitor=None):
 
 def run_assistant(debug=False, visualizer=True):
     """Run Calypso: listen for her trigger and do what you ask, until Ctrl+C."""
-    with voice_monitor(NAME, visualizer) as monitor:
+    with voice_monitor(NAME, visualizer and not debug, wake_phrase=TRIGGER) as monitor:
         setup(debug)
         with assistant(debug, monitor) as (agent, patience, mute):
-            agent.on_heard(lambda text: print(f"You: {text}"))
+            if not monitor:
+                agent.on_heard(lambda text: print(f"You: {text}"))
             agent.listen_for(TRIGGER, partial(converse, patience=patience, mute=mute))
             agent.load()
+            if monitor:
+                monitor.is_awake = lambda: agent.is_active
+                monitor.message = ""
             with activity(monitor, "Listening"):
                 agent.start_listening()
-                print(f'Say "{TRIGGER}" to wake {NAME} up. Press Ctrl+C to stop.')
+                if not monitor:
+                    print(f'Say "{TRIGGER}" to wake {NAME} up. Press Ctrl+C to stop.')
                 try:
                     while True:
                         time.sleep(0.1)  # Speech is handled on the audio thread.
