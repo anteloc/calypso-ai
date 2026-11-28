@@ -29,6 +29,7 @@ from moonshine_voice import AgentFlow, MicTranscriber, TextToSpeech, TranscriptE
 from typesafe_sdk import Choice, Noul, NoulCriteria, TypeSafeClient
 
 import config
+from visualizer import ScopeMic, ScopeVoice, activity, voice_monitor
 
 NUDGE_AFTER = 4  # Seconds of silence before she asks "And...?".
 GIVE_UP_AFTER = 7  # Seconds of silence after "And...?" before she drops the sentence.
@@ -207,8 +208,9 @@ class Patience(TranscriptEventListener):
     so an empty ASR line (noise) can resume the same reminder or goodbye.
     """
 
-    def __init__(self, agent):
+    def __init__(self, agent, monitor=None):
         self.agent = agent
+        self.monitor = monitor
         self.lock = threading.RLock()
         self.timer = None
         self.pending = None
@@ -282,7 +284,8 @@ def listen(d, patience, prompt, *, opening=False):
         if not opening:
             state["asked"] = prompt
         sentence = state["said"]
-        action, command = judge(state)
+        with activity(patience.monitor, "Thinking"):
+            action, command = judge(state)
         if action == "quit":
             yield d.say(one_of("quit_ack", sentence))
             return None, None
@@ -324,12 +327,13 @@ def converse(d, patience, mute):
             # Only the configured script is shell source. All speech travels as data.
             mute(True)  # Keep the script's audio out of the next ask's input queue.
             try:
-                subprocess.run(
-                    step["run"], shell=True, check=True, stdin=subprocess.DEVNULL,
-                    env=os.environ | answers | {
-                        "speech": speech, "user_name": CONFIG["user_name"], "assistant_name": NAME,
-                    },
-                )
+                with patience.monitor.command_output() if patience.monitor else contextlib.nullcontext():
+                    subprocess.run(
+                        step["run"], shell=True, check=True, stdin=subprocess.DEVNULL,
+                        env=os.environ | answers | {
+                            "speech": speech, "user_name": CONFIG["user_name"], "assistant_name": NAME,
+                        },
+                    )
             except (OSError, subprocess.CalledProcessError) as error:
                 log.error("Command %r, run step %d failed: %s", command["description"], index, error)
                 return
@@ -361,7 +365,7 @@ class CalypsoAgent(AgentFlow):
 
 
 @contextlib.contextmanager
-def assistant(debug=False):
+def assistant(debug=False, monitor=None):
     """Her voice, her ears and an agent using them, all closed afterwards.
 
     Yields the agent, its silence timer and the microphone's mute function.
@@ -369,13 +373,12 @@ def assistant(debug=False):
     """
     # We bring our own synthesizer because AgentFlow.language() sets the
     # language for both listening and speaking, and hers can differ from yours.
-    voice = TextToSpeech().language(CONFIG["assistant_language"]).voice(CONFIG["assistant_voice"])
-    voice.load()
+    voice = configured_voice(monitor)
 
     # Our own microphone, so Patience hears when you start talking again.
     # The agent listens to it instead of opening its own.
-    mic = MicTranscriber().language(CONFIG["user_language"])
-    mic.load()
+    mic = ScopeMic(monitor) if monitor else MicTranscriber()
+    mic.language(CONFIG["user_language"])
 
     agent = (
         CalypsoAgent()
@@ -386,9 +389,11 @@ def assistant(debug=False):
         .on_progress(lambda fraction, name: print(f"Loading {name}... {fraction:.0%}"))
         .on_said(lambda text: print(f"{NAME}: {text}"))
     )
-    patience = Patience(agent)
+    patience = Patience(agent, monitor)
     mic.add_listener(patience)
     try:
+        voice.load()
+        mic.load()
         yield agent, patience, mic.mute
     finally:
         agent.stop_listening()
@@ -399,25 +404,33 @@ def assistant(debug=False):
         voice.close()
 
 
-def run_assistant(debug=False):
+def configured_voice(monitor=None):
+    voice = ScopeVoice(monitor) if monitor else TextToSpeech()
+    return voice.language(CONFIG["assistant_language"]).voice(CONFIG["assistant_voice"])
+
+
+def run_assistant(debug=False, visualizer=True):
     """Run Calypso: listen for her trigger and do what you ask, until Ctrl+C."""
-    setup(debug)
-    with assistant(debug) as (agent, patience, mute):
-        agent.on_heard(lambda text: print(f"You: {text}"))
-        agent.listen_for(TRIGGER, partial(converse, patience=patience, mute=mute))
-        agent.load()
-        agent.start_listening()
-        print(f'Say "{TRIGGER}" to wake {NAME} up. Press Ctrl+C to stop.')
-        try:
-            while True:
-                time.sleep(0.1)  # Speech is handled on the audio thread.
-        except KeyboardInterrupt:
-            pass
+    with voice_monitor(NAME, visualizer) as monitor:
+        setup(debug)
+        with assistant(debug, monitor) as (agent, patience, mute):
+            agent.on_heard(lambda text: print(f"You: {text}"))
+            agent.listen_for(TRIGGER, partial(converse, patience=patience, mute=mute))
+            agent.load()
+            with activity(monitor, "Listening"):
+                agent.start_listening()
+                print(f'Say "{TRIGGER}" to wake {NAME} up. Press Ctrl+C to stop.')
+                try:
+                    while True:
+                        time.sleep(0.1)  # Speech is handled on the audio thread.
+                except KeyboardInterrupt:
+                    pass
 
 
 def main():
     """`uv run main.py`; `calypso-cli assistant` and `calypso-cli config` do the same."""
     parser = argparse.ArgumentParser(description="Calypso, a voice-controlled assistant.")
+    parser.add_argument("--no-visualizer", action="store_true", help="use the plain conversation log")
     parser.add_argument(
         "--debug",
         action="store_true",
@@ -433,7 +446,7 @@ def main():
         if args.config:
             config.configure()  # No setup(): it can fix the settings setup() rejects.
         else:
-            run_assistant(args.debug)
+            run_assistant(args.debug, not args.no_visualizer)
     finally:
         jev.close()
 

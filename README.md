@@ -20,6 +20,25 @@ To see what she makes of what you say, run `uv run calypso-cli --debug assistant
 
 Web search uses `jq` and the default browser. Spotify uses its configured player executable. The other five commands use built-in macOS tools. If macOS asks for access on first use, screenshot capture and Reminders automation have separate controls in System Settings → Privacy & Security. [Screen recording permissions](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) · [Automation permissions](https://support.apple.com/guide/mac-help/mchl108e1718/mac)
 
+## Terminal voice monitor
+
+Try the 14-second demo in a terminal. It replays a scripted clipboard conversation with two recorded synthetic voices. It works without a microphone, model downloads, or an API key. Add `--silent` for a quiet viewing.
+
+```bash
+uv run voice_demo.py
+```
+
+Use the live monitor with Calypso’s commands or an agent voice chat.
+
+```bash
+uv run calypso-cli assistant       # Wake Calypso and use your configured commands
+uv run voice_chat.py --agent codex # Talk to an installed Codex, Claude, or Copilot agent
+```
+
+The cyan **YOU** trace follows the microphone. The amber **VOICE OUT** trace follows the samples sent to the speaker. Both scroll across the same six seconds, with the newest sound at the right. Captions show what Calypso heard and said, and the status shows when she's listening, thinking, or speaking. A quiet microphone or a pause in playback leaves a flat trace.
+
+The monitor opens automatically in an interactive Unicode terminal. Add `--no-visualizer` to either live command for the plain transcript. For standalone speech or dictation, use `calypso-cli say --visualizer "Hello"` or `calypso-cli transcribe --visualizer`. Their display uses stderr so you can still pipe the transcript to a file.
+
 ## Set her up
 
 ```bash

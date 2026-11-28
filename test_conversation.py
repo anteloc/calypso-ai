@@ -185,7 +185,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_standalone_dictation_finishes_after_restarts_and_a_garbled_pair(self):
         @contextmanager
-        def assistant(debug):
+        def assistant(debug, monitor=None):
             dispatch = self.agent.handle_utterance
 
             def dictate(trigger):

@@ -7,7 +7,10 @@ requires-python = ">=3.13"
 dependencies = [
     "langcodes[data]>=3.5.1",
     "moonshine-voice>=0.1.6",
+    "numpy>=1.26",
     "questionary>=2.1.1",
+    "rich>=13.9",
+    "sounddevice>=0.5",
     "tomlkit>=0.15.2",
     "typesafe-sdk[zstd]>=0.7.5",
 ]
@@ -21,4 +24,4 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["main", "config", "cli"]
+py-modules = ["main", "config", "cli", "visualizer"]

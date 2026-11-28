@@ -1,16 +1,17 @@
 """Talk to an agent through Calypso. Run with uv run voice_chat.py."""
 
 import argparse
+import contextlib
 import json
 import re
 import shutil
 import string
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 PROJECT_DIR = Path(__file__).resolve().parent
-CALYPSO = ["uv", "run", "calypso-cli"]
 CODEX = [
     "codex", "exec", "--json", "--ignore-user-config",
     "-c", 'sandbox_mode="read-only"',
@@ -175,6 +176,7 @@ def main():
     parser = argparse.ArgumentParser(description="Have a spoken conversation through Calypso.")
     parser.add_argument("--agent", choices=AGENTS, default="codex", help="agent to use (default: codex)")
     parser.add_argument("--model", help="model ID for the selected agent (see --list-models)")
+    parser.add_argument("--no-visualizer", action="store_true", help="use the plain conversation log")
     listing = parser.add_mutually_exclusive_group()
     listing.add_argument("--list-agents", action="store_true", help="list supported agents and installation status")
     listing.add_argument("--list-models", action="store_true", help="list model IDs for the selected agent")
@@ -199,19 +201,32 @@ def main():
     selection = f"{label} ({args.model})" if args.model else label
     print(f'Talking to {selection}. Wait for "Go ahead," then speak.', flush=True)
     print('Say "end voice chat" or press Ctrl+C to stop.', flush=True)
-    thread_id = None
+    # Keep one display across recording, the agent request, and playback. Import
+    # the voice stack only for a conversation so listing agents needs no Jev key.
+    import cli
+    from visualizer import voice_monitor
 
+    try:
+        cli.calypso.setup(False)
+        with voice_monitor(cli.calypso.NAME, not args.no_visualizer) as monitor:
+            return converse(label, ask, args.model, monitor)
+    finally:
+        cli.calypso.jev.close()
+
+
+def converse(label, ask, model, monitor):
+    import cli
+    from visualizer import activity
+
+    thread_id = None
     while True:
-        heard = subprocess.run(
-            [*CALYPSO, "transcribe", "Go ahead."], cwd=PROJECT_DIR,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True,
-        )
-        if heard.returncode == 1:
+        with contextlib.redirect_stdout(sys.stderr):
+            utterance = cli.transcribe("Go ahead.", False, monitor)
+        if utterance is None:
             print("Calypso returned no transcript. Voice chat ended.")
             return 1
-        heard.check_returncode()
 
-        utterance = heard.stdout.strip()
+        utterance = utterance.strip()
         if utterance.casefold().strip(string.punctuation + " ") == "end voice chat":
             print("Voice chat ended.")
             return 0
@@ -219,13 +234,11 @@ def main():
             continue
 
         print("Thinking…", flush=True)
-        thread_id, reply = ask(utterance, thread_id, args.model)
+        with activity(monitor, "Thinking"):
+            thread_id, reply = ask(utterance, thread_id, model)
         print(f"{label}: {reply}", flush=True)
-        # Calypso's say command treats single dollar signs as template syntax.
-        subprocess.run(
-            [*CALYPSO, "say"], cwd=PROJECT_DIR, input=reply.replace("$", "$$"),
-            text=True, check=True,
-        )
+        # Replies are literal speech. Escape the template marker understood by say().
+        cli.say(reply.replace("$", "$$"), monitor)
 
 
 if __name__ == "__main__":
