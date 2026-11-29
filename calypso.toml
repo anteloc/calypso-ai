@@ -1,9 +1,10 @@
 # Calypso configuration, read from calypso.toml next to main.py.
 # `uv run calypso-cli config` (or `uv run main.py --config`) walks you through the settings
-# below, and tests the trigger.
+# in [assistant] below, and tests the wake-up phrase.
 #
 # Keys ending in _like are matched by meaning, so anything that means the same counts.
-# Every other value is said, run or passed exactly as written.
+# Keys ending in _say are what she says. Every other value is said, run or passed
+# exactly as written.
 #
 # Settings. In text, $user_name and $assistant_name stand for their values, anywhere:
 # "So, $user_name, what else?" (write ${user_name} when letters follow right after).
@@ -12,7 +13,7 @@
 #   assistant_name      her name
 #   assistant_language  the language she speaks: "en-gb", "en-us", "es-es", ...
 #   assistant_voice     her voice: one of the kokoro_ voices for assistant_language
-#   trigger_like        what you say to wake her up
+#   wakeup_like         what you say to wake her up
 #   quit_like           examples of what you say to call a request off, in your language
 #   restart_like        examples of restarting the conversation or rephrasing one answer
 #   auth_code_like      the code commands with auth_required ask for. Radio words work
@@ -21,36 +22,38 @@
 #
 # Her phrases: each is a list, and she says one of them, picked at random. In them,
 # $speech is what you've said so far: "I don't know how to do that, I've heard: $speech."
-#   trigger_ack         what she answers when woken (you've said nothing yet: no $speech)
-#   nudge               what she says when you go quiet mid-sentence
-#   goodbye             what she says when she stops waiting for the rest
-#   quit_ack            what she says when you call it off ("nah, forget it")
-#   dont_know           what she says when no command does what you asked
-#   ask_again           what she says when speech recognition garbled the current turn
-#   restart_ack         what she says before restarting the whole conversation
-#   rephrase_ack        what she says before repeating just the current question
-#   auth_code_request   what she asks when a command needs the authorization code
-#   auth_code_rejected  what she says when the code doesn't match ($speech: what she heard)
+#   wakeup_ack_say          what she answers when woken (you've said nothing yet: no $speech)
+#   nudge_say               what she says when you go quiet mid-sentence
+#   goodbye_say             what she says when she stops waiting for the rest
+#   quit_ack_say            what she says when you call it off ("nah, forget it")
+#   dont_know_say           what she says when no command does what you asked; then she
+#                           listens for another try
+#   ask_again_say           what she says when speech recognition garbled the current turn
+#   restart_ack_say         what she says before restarting the whole conversation
+#   rephrase_ack_say        what she says before repeating just the current question
+#   auth_code_request_say   what she asks when a command needs the authorization code
+#   auth_code_rejected_say  what she says when the code doesn't match ($speech: what she heard)
 
+[assistant]
 user_name = "Carlos"
 user_language = "en"
 assistant_name = "Calypso"
 assistant_language = "en-gb"
 assistant_voice = "kokoro_bf_isabella"
-trigger_like = "$assistant_name"
+wakeup_like = "$assistant_name"
 quit_like = ["nah, forget it", "leave it be", "better don't do anything"]
 restart_like = ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]
 auth_code_like = "Tango Delta six six zero"
-trigger_ack = ["Yes $user_name?"]
-nudge = ["What else?"]
-goodbye = ["Ok, call me if you need something else."]
-quit_ack = ["Sure! We'll leave it here."]
-dont_know = ["I don't know how to do that, I've heard: $speech. Call me again if you need me."]
-ask_again = ["I don't get it, could you say it again?"]
-restart_ack = ["Let's start the whole conversation over."]
-rephrase_ack = ["Let's try just this question again."]
-auth_code_request = ["What's the authorization code?"]
-auth_code_rejected = ["Sorry, that's not the code."]
+wakeup_ack_say = ["Yes $user_name?"]
+nudge_say = ["What else?"]
+goodbye_say = ["Ok, call me if you need something else."]
+quit_ack_say = ["Sure! We'll leave it here."]
+dont_know_say = ["I don't know how to do that, let's try again. I've heard: $speech"]
+ask_again_say = ["I don't get it, could you say it again?"]
+restart_ack_say = ["Let's start the whole conversation over."]
+rephrase_ack_say = ["Let's try just this question again."]
+auth_code_request_say = ["What's the authorization code?"]
+auth_code_rejected_say = ["Sorry, that's not the code."]
 
 # Commands. Jev picks the one whose description_like fits what you ask for, and she
 # follows its steps in order. With auth_required = true, she asks for auth_code_like first.
@@ -64,7 +67,7 @@ auth_code_rejected = ["Sorry, that's not the code."]
 #                   is one argument whatever it says. commands/*.py run on her Python.
 #                   Use / in paths, on Windows too.
 # Saved answers are $name in later steps, and so is $speech, the opening request.
-# $goodbye, and each of her other phrases, says one of those phrases.
+# $goodbye_say, and each of her other phrases, says one of those phrases.
 
 [[commands]]
 description_like = "to play music, songs, albums and playlists from Spotify."
@@ -124,7 +127,8 @@ steps = [
 
 # Agent commands hand a task to an AI agent, Claude Code, with commands/agents.py. The
 # agent may do what your Claude Code settings allow, and ask you things in her voice.
-#   model           the agent's model; $model in the steps
+#   model           the agent's model: haiku, sonnet or opus, the latest of each;
+#                   $model in the steps
 #   prompt          the task; $prompt in the steps, with the answers so far and
 #                   environment variables ($HOME) filled in
 #   run_agent       hand this text to the agent, usually "$prompt". Its report is saved
@@ -138,7 +142,7 @@ model = "haiku"
 prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
 steps = [
     { ask = "What should I look for?", save_as = "topic" },
-    { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it. This can take a minute.", say_if_no = "$goodbye" },
+    { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it. This can take a minute.", say_if_no = "$goodbye_say" },
     { run_agent = "$prompt", save_as = "report" },
     { say = "$report" },
 ]

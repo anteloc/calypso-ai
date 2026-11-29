@@ -16,6 +16,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Claude Code's aliases for the latest of each model.
+MODELS = ["haiku", "sonnet", "opus"]
+
 # What the agent may do besides what your Claude Code settings allow: talk to you.
 VOICE = ["Bash(calypso-cli transcribe *)", "Bash(calypso-cli say *)"]
 
@@ -77,7 +80,9 @@ def run_claude(model, prompt, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--model", required=True, help="the Claude model, such as claude-opus-5-5")
+    parser.add_argument(
+        "--model", required=True, choices=MODELS, help="the Claude model: the latest haiku, sonnet or opus"
+    )
     parser.add_argument("--prompt", required=True, help="the task, in your own words")
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait for the agent (default: 600)")
     args = parser.parse_args()

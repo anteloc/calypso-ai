@@ -1,8 +1,10 @@
 """calypso.toml: Calypso's settings and commands, and the --config mode that sets them up.
 
+Her settings are in [assistant], her commands in [[commands]] and [[agent_commands]].
 In text settings, $user_name and $assistant_name stand for their values (see fill()).
-Keys ending in _like are matched by meaning, so anything that means the same counts;
-every other value is said, run or passed exactly as written.
+Keys ending in _like are matched by meaning, so anything that means the same counts.
+Keys ending in _say are what she says. Every other value is said, run or passed
+exactly as written.
 """
 
 import queue
@@ -26,41 +28,41 @@ from moonshine_voice import (
 
 PATH = Path(__file__).with_name("calypso.toml")
 
-# Calypso's settings, with the defaults for any that calypso.toml leaves out.
+# Her settings, in [assistant], with the defaults for any that calypso.toml leaves out.
 DEFAULTS = {
     "user_name": "",
     "user_language": "en",
     "assistant_name": "Calypso",
     "assistant_language": "en-gb",
     "assistant_voice": "kokoro_bf_isabella",
-    "trigger_like": "$assistant_name",
+    "wakeup_like": "$assistant_name",
     "quit_like": ["nah, forget it", "leave it be", "better don't do anything"],
     "restart_like": ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"],
     "auth_code_like": "",
-    "trigger_ack": ["Yes?"],
-    "nudge": ["And...?"],
-    "goodbye": ["Ok, call me if you need something else."],
-    "quit_ack": ["Sure! We'll leave it here."],
-    "dont_know": ["I don't know how to do that."],
-    "ask_again": ["I don't get it, could you say it again?"],
-    "restart_ack": ["Let's start the whole conversation over."],
-    "rephrase_ack": ["Let's try just this question again."],
-    "auth_code_request": ["What's the authorization code?"],
-    "auth_code_rejected": ["Sorry, that's not the code."],
+    "wakeup_ack_say": ["Yes?"],
+    "nudge_say": ["And...?"],
+    "goodbye_say": ["Ok, call me if you need something else."],
+    "quit_ack_say": ["Sure! We'll leave it here."],
+    "dont_know_say": ["I don't know how to do that, let's try again. I've heard: $speech"],
+    "ask_again_say": ["I don't get it, could you say it again?"],
+    "restart_ack_say": ["Let's start the whole conversation over."],
+    "rephrase_ack_say": ["Let's try just this question again."],
+    "auth_code_request_say": ["What's the authorization code?"],
+    "auth_code_rejected_say": ["Sorry, that's not the code."],
 }
 
-# Her phrases: each setting is a list, and she says one of them, picked at random.
+# Her phrases, the _say settings: each is a list, and she says one of them, picked at random.
 PHRASES = {
-    "trigger_ack": "What she answers when woken:",
-    "nudge": "What she says when you go quiet mid-sentence:",
-    "goodbye": "What she says when she stops waiting for the rest:",
-    "quit_ack": "What she says when you call it off:",
-    "dont_know": "What she says when no command does what you asked:",
-    "ask_again": "What she says when the transcript is garbled and she needs you to repeat it:",
-    "restart_ack": "What she says when restarting the whole conversation:",
-    "rephrase_ack": "What she says when retrying just the current question:",
-    "auth_code_request": "What she asks when a command needs the authorization code:",
-    "auth_code_rejected": "What she says when the code doesn't match:",
+    "wakeup_ack_say": "What she answers when woken:",
+    "nudge_say": "What she says when you go quiet mid-sentence:",
+    "goodbye_say": "What she says when she stops waiting for the rest:",
+    "quit_ack_say": "What she says when you call it off:",
+    "dont_know_say": "What she says when no command does what you asked, before you try again:",
+    "ask_again_say": "What she says when the transcript is garbled and she needs you to repeat it:",
+    "restart_ack_say": "What she says when restarting the whole conversation:",
+    "rephrase_ack_say": "What she says when retrying just the current question:",
+    "auth_code_request_say": "What she asks when a command needs the authorization code:",
+    "auth_code_rejected_say": "What she says when the code doesn't match:",
 }
 
 # Her spoken replies and the user's examples of voice controls are lists.
@@ -72,13 +74,27 @@ AUTH_CODE_QUESTION = (
     'such as "Tango Delta six six zero" (empty for none):'
 )
 
-# Keys from before they were renamed: the ones matched by meaning end in _like.
+# Keys from before they were renamed: _like is matched by meaning, _say is said.
 RENAMED = {
-    "trigger": "trigger_like",
+    "trigger": "wakeup_like",
+    "trigger_like": "wakeup_like",
     "quit_intent": "quit_like",
     "restart_intent": "restart_like",
     "description": "description_like",
+    "trigger_ack": "wakeup_ack_say",
+    "nudge": "nudge_say",
+    "goodbye": "goodbye_say",
+    "quit_ack": "quit_ack_say",
+    "dont_know": "dont_know_say",
+    "ask_again": "ask_again_say",
+    "restart_ack": "restart_ack_say",
+    "rephrase_ack": "rephrase_ack_say",
+    "auth_code_request": "auth_code_request_say",
+    "auth_code_rejected": "auth_code_rejected_say",
 }
+
+# An agent command's model: Claude Code's aliases for the latest of each. agents.py takes the same.
+MODELS = ("haiku", "sonnet", "opus")
 
 # Each kind of step, named by its key: the keys it needs, then the keys it may add.
 STEPS = {
@@ -88,47 +104,54 @@ STEPS = {
     "continue_like": ({"save_as"}, {"say_if_yes", "say_if_no"}),
     "run_agent": ({"save_as"}, {"status_as"}),  # In [[agent_commands]] only.
 }
-# Names every step can use, so no answer can be saved under them. $goodbye
+# Names every step can use, so no answer can be saved under them. $goodbye_say
 # and the rest of her phrases say one of those phrases.
 RESERVED = {"speech", "user_name", "assistant_name", *PHRASES}
 
-TRIES = 3  # Times you say the trigger when testing it.
+TRIES = 3  # Times you say the wake-up phrase when testing it.
 TRY_FOR = 15  # Seconds she waits for each try.
-TRIGGER_QUESTION = "What you say to wake her up ($assistant_name is her name):"
+WAKEUP_QUESTION = "What you say to wake her up ($assistant_name is her name):"
 
 
 def load():
-    """calypso.toml's settings and commands, with defaults for missing settings."""
-    settings = tomllib.loads(PATH.read_text())
-    check_renamed(settings, PATH.name)
-    settings = DEFAULTS | settings
+    """calypso.toml's tables, checked: "assistant", "commands" and "agent_commands".
+
+    "assistant" holds her settings, with the defaults for any it leaves out.
+    """
+    document = tomllib.loads(PATH.read_text())
+    if moved := document.keys() & (DEFAULTS.keys() | RENAMED.keys()):
+        raise SystemExit(f"{PATH.name}: move {', '.join(sorted(moved))} under [assistant].")
+    check_renamed(document.get("assistant", {}), f"{PATH.name} [assistant]")
+    settings = DEFAULTS | document.get("assistant", {})
     for key in LISTS:
         if isinstance(settings[key], str):  # A single phrase is a list of one.
             settings[key] = [settings[key]]
-    settings.setdefault("commands", [])
-    settings.setdefault("agent_commands", [])
-    validate_commands(settings)
-    return settings
+    document["assistant"] = settings
+    document.setdefault("commands", [])
+    document.setdefault("agent_commands", [])
+    validate_commands(document)
+    return document
 
 
 def check_renamed(table, where):
     """Stop at a key from before the rename, and name the new one."""
     for old, new in RENAMED.items():
         if old in table:
-            raise SystemExit(f"{where}: rename {old} to {new}: it is matched by meaning.")
+            raise SystemExit(f"{where}: rename {old} to {new}.")
 
 
-def validate_commands(settings):
+def validate_commands(document):
     """Check [[commands]] and [[agent_commands]] before building Jev's command-matching questions."""
     for family, label in (("commands", "command"), ("agent_commands", "agent command")):
-        if not isinstance(settings[family], list):
+        if not isinstance(document[family], list):
             raise SystemExit(f"{PATH.name}: define {family} with [[{family}]].")
-        for number, command in enumerate(settings[family], 1):
-            validate_command(command, settings, f"{PATH.name}: {label} {number}", agent=family == "agent_commands")
+        for number, command in enumerate(document[family], 1):
+            where = f"{PATH.name}: {label} {number}"
+            validate_command(command, document["assistant"], where, agent=family == "agent_commands")
 
 
 def validate_command(command, settings, where, agent):
-    """Check one command and its steps; `agent` for one of the [[agent_commands]]."""
+    """Check one command and its steps against her `settings`; `agent` for one of the [[agent_commands]]."""
     if not isinstance(command, dict):
         raise SystemExit(f"{where}: expected a command table.")
     if "ack" in command or "run" in command:
@@ -143,8 +166,10 @@ def validate_command(command, settings, where, agent):
         raise SystemExit(f"{where}: auth_required is true or false.")
     if command.get("auth_required") and not settings["auth_code_like"].strip():
         raise SystemExit(f"{where}: set auth_code_like, the code auth_required asks for.")
-    if agent and not (is_text(command.get("model")) and is_text(command.get("prompt"))):
-        raise SystemExit(f"{where}: provide the model and the prompt to hand to the agent.")
+    if agent and command.get("model") not in MODELS:
+        raise SystemExit(f"{where}: set model to {', '.join(MODELS[:-1])} or {MODELS[-1]}, the latest of each.")
+    if agent and not is_text(command.get("prompt")):
+        raise SystemExit(f"{where}: provide the prompt to hand to the agent.")
     if not isinstance(command.get("steps"), list) or not command["steps"]:
         raise SystemExit(f"{where}: provide a nonempty steps list.")
 
@@ -196,18 +221,20 @@ def check_names(text, names, at):
 
 
 def save(settings):
-    """Write the settings into calypso.toml, keeping its comments and commands."""
+    """Write her settings under [assistant] in calypso.toml, keeping its comments and commands."""
     document = tomlkit.parse(PATH.read_text())
+    table = document.setdefault("assistant", tomlkit.table())
     for key in DEFAULTS:
-        document[key] = settings[key]
+        table[key] = settings[key]
     PATH.write_text(tomlkit.dumps(document))
 
 
 def fill(text, settings, speech="", answers=None):
     """Fill a spoken phrase once, including answers collected earlier in this command.
 
-    $goodbye, and each of her other phrases, is one of those phrases, picked at
-    random and filled in. Everything is filled in one pass, so $$ stays a plain $.
+    `settings` are hers, from [assistant]. $goodbye_say, and each of her other
+    phrases, is one of those phrases, picked at random and filled in. Everything
+    is filled in one pass, so $$ stays a plain $.
     """
     names = {"user_name": settings["user_name"], "assistant_name": settings["assistant_name"], "speech": speech}
     phrases = {
@@ -218,7 +245,7 @@ def fill(text, settings, speech="", answers=None):
 
 
 def one_of(settings, key, speech=""):
-    """One of her phrases for `key`, such as "nudge", picked at random and filled in."""
+    """One of her phrases for `key`, such as "nudge_say", picked at random and filled in."""
     return fill(random.choice(settings[key]), settings, speech)
 
 
@@ -229,8 +256,9 @@ def kokoro_voices(language):
 
 
 def configure():
-    """Ask for each setting, test the trigger, and save them in calypso.toml."""
-    settings = load()
+    """Ask for each setting, test the wake-up phrase, and save them in calypso.toml."""
+    document = load()
+    settings = document["assistant"]
     print(f"Setting up {PATH.name}. Enter keeps a value; Ctrl+C quits without saving.\n")
     try:
         settings["user_name"] = ask("Your name (optional):", settings["user_name"])
@@ -242,10 +270,11 @@ def configure():
         settings["assistant_language"] = pick_language(
             "The language she speaks:", speaking, settings["assistant_language"]
         )
-        settings["trigger_like"] = ask(TRIGGER_QUESTION, settings["trigger_like"], required=True)
+        settings["wakeup_like"] = ask(WAKEUP_QUESTION, settings["wakeup_like"], required=True)
         settings["quit_like"] = ask_phrases(QUIT_QUESTION, settings["quit_like"])
         settings["restart_like"] = ask_phrases(RESTART_QUESTION, settings["restart_like"])
-        needs_code = any(command.get("auth_required") for command in settings["commands"] + settings["agent_commands"])
+        commands = document["commands"] + document["agent_commands"]
+        needs_code = any(command.get("auth_required") for command in commands)
         settings["auth_code_like"] = ask(AUTH_CODE_QUESTION, settings["auth_code_like"], required=needs_code)
         print(
             "\nHer phrases: give several by separating them with |, and she picks one at random.\n"
@@ -254,7 +283,7 @@ def configure():
         for key, question in PHRASES.items():
             settings[key] = ask_phrases(question, settings[key])
         settings["assistant_voice"] = pick_voice(settings)
-        check_trigger(settings)
+        check_wakeup(settings)
     except KeyboardInterrupt:
         print("\nNothing saved.")
         return
@@ -291,10 +320,10 @@ def pick_language(question, languages, current):
 
 
 def pick_voice(settings):
-    """Let the user hear her kokoro voices saying the trigger acks, and pick one."""
+    """Let the user hear her kokoro voices saying her answers when woken, and pick one."""
     voices = kokoro_voices(settings["assistant_language"])
     voice = settings["assistant_voice"] if settings["assistant_voice"] in voices else voices[0]
-    phrases = [fill(ack, settings) for ack in settings["trigger_ack"]]
+    phrases = [fill(ack, settings) for ack in settings["wakeup_ack_say"]]
     while True:
         choices = [questionary.Choice(voice_name(v), value=v) for v in voices]
         voice = questionary.select("Her voice (pick one to hear it):", choices, default=voice).unsafe_ask()
@@ -316,43 +345,43 @@ def voice_name(voice):
     return f"{name.title()} ({'female' if kind[1] == 'f' else 'male'})"
 
 
-def check_trigger(settings):
-    """Test the trigger until she wakes up every time, or the user keeps or changes it."""
-    print("\nLoading speech recognition and her voice, to test the trigger...")
+def check_wakeup(settings):
+    """Test the wake-up phrase until she wakes up every time, or the user keeps or changes it."""
+    print("\nLoading speech recognition and her voice, to test the wake-up phrase...")
     mic = MicTranscriber().language(settings["user_language"])
     mic.load()
     voice = TextToSpeech().language(settings["assistant_language"]).voice(settings["assistant_voice"])
     voice.load()
     try:
         while True:
-            woke = test_trigger(settings, mic, voice)
+            woke = test_wakeup(settings, mic, voice)
             if woke == TRIES:
                 print("She woke up every time.")
                 return
             print(f"She woke up {woke} of {TRIES} times, so she may not hear you.")
             next_step = questionary.select(
-                "What now?", ["Test it again", "Change the trigger", "Keep it anyway"]
+                "What now?", ["Test it again", "Change the wake-up phrase", "Keep it anyway"]
             ).unsafe_ask()
             if next_step == "Keep it anyway":
                 return
-            if next_step == "Change the trigger":
-                settings["trigger_like"] = ask(TRIGGER_QUESTION, settings["trigger_like"], required=True)
+            if next_step == "Change the wake-up phrase":
+                settings["wakeup_like"] = ask(WAKEUP_QUESTION, settings["wakeup_like"], required=True)
     finally:
         mic.close()
         voice.close()
 
 
-def test_trigger(settings, mic, voice):
-    """Have the user say the trigger TRIES times; return how many times she woke up."""
-    trigger = fill(settings["trigger_like"], settings)
+def test_wakeup(settings, mic, voice):
+    """Have the user say the wake-up phrase TRIES times; return how many times she woke up."""
+    wakeup = fill(settings["wakeup_like"], settings)
     tries = queue.Queue()  # (what she heard, whether she woke up)
     heard = []
 
     def wake(d):
         tries.put((heard[-1], True))
-        yield d.say(one_of(settings, "trigger_ack"))
+        yield d.say(one_of(settings, "wakeup_ack_say"))
 
-    # Built like the agent in main.py, so she recognizes the trigger the same way.
+    # Built like the agent in main.py, so she recognizes the wake-up phrase the same way.
     agent = (
         AgentFlow()
         .language(settings["user_language"])
@@ -361,11 +390,11 @@ def test_trigger(settings, mic, voice):
         .beeps(False)
         .on_heard(heard.append)
         .otherwise(lambda said: tries.put((said, False)))
-        .listen_for(trigger, wake)
+        .listen_for(wakeup, wake)
     )
     agent.load()
     agent.start_listening()
-    print(f'\nSay "{trigger}" {TRIES} times, pausing after each.')
+    print(f'\nSay "{wakeup}" {TRIES} times, pausing after each.')
     woke = 0
     try:
         for _ in range(TRIES):
@@ -374,7 +403,7 @@ def test_trigger(settings, mic, voice):
             except queue.Empty:
                 print(f"  Heard nothing for {TRY_FOR} seconds.")
                 continue
-            print(f'  Heard "{said}": {"she woke up" if woken else "not her trigger"}')
+            print(f'  Heard "{said}": {"she woke up" if woken else "not her wake-up phrase"}')
             woke += woken
     finally:
         agent.close()

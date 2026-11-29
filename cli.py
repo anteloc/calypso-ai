@@ -5,7 +5,7 @@
     calypso-cli say "Hello world"
     calypso-cli transcribe "What should I write down?" >> ~/notes.txt
 
-`say` speaks with her voice. `transcribe` listens, with no trigger, until
+`say` speaks with her voice. `transcribe` listens, with no wake-up phrase, until
 you've finished your sentence, judged just as Calypso judges it, then prints
 it. All of them use the settings in calypso.toml.
 """
@@ -34,7 +34,7 @@ def say(text, monitor=None):
     """Say `text` with her voice, $user_name, $assistant_name and $speech filled in."""
     with calypso.configured_voice(monitor) as voice:
         voice.load()
-        voice.say(config.fill(text, calypso.CONFIG, SPEECH))
+        voice.say(config.fill(text, calypso.SETTINGS, SPEECH))
         voice.wait()
 
 
@@ -43,7 +43,7 @@ def transcribe(prompt, debug, monitor=None):
 
     Returns the sentence, or None if they called it off or went quiet.
     """
-    prompt = config.fill(prompt, calypso.CONFIG, SPEECH)
+    prompt = config.fill(prompt, calypso.SETTINGS, SPEECH)
     heard = []
     done = threading.Event()
 
@@ -64,7 +64,7 @@ def transcribe(prompt, debug, monitor=None):
         agent.listen_for(START, partial(take_down, patience=patience))
         agent.load()
         # The mic opens first, so it's ready the moment she's said the prompt
-        # (she mutes it while speaking). There's no trigger: START starts the flow.
+        # (she mutes it while speaking). There's no wake-up phrase: START starts the flow.
         agent.start_listening()
         with activity(monitor, "Listening"):
             agent.handle_utterance(START)
@@ -85,11 +85,11 @@ def main():
     )
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
     assistant = subcommands.add_parser(
-        "assistant", help="run Calypso: listen for her trigger and do what you ask"
+        "assistant", help="run Calypso: listen for her wake-up phrase and do what you ask"
     )
     assistant.add_argument("--no-visualizer", action="store_true", help="use the plain conversation log")
     subcommands.add_parser(
-        "config", help="set her up in calypso.toml: names, languages, voice and trigger, tested live"
+        "config", help="set her up in calypso.toml: names, languages, voice and wake-up phrase, tested live"
     )
     saying = subcommands.add_parser("say", help="say a text with her voice")
     saying.add_argument("text", nargs="?", help="what to say; read from stdin if left out")

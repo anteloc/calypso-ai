@@ -52,7 +52,7 @@ class AgentTests(unittest.TestCase):
             "CLAUDE_REPLY": reply if isinstance(reply, str) else json.dumps(reply),
         }
         result = subprocess.run(
-            [sys.executable, COMMANDS / "agents.py", "--model", "test-model", "--prompt", "Tidy my desk"],
+            [sys.executable, COMMANDS / "agents.py", "--model", "sonnet", "--prompt", "Tidy my desk"],
             capture_output=True, text=True, env=env,
         )
         return result.returncode, result.stdout.strip()
@@ -71,7 +71,7 @@ class AgentTests(unittest.TestCase):
         self.agent({"structured_output": {"done": True, "report": "Done."}})
         call = json.loads((self.directory / "call.json").read_text())
         argv = call["argv"]
-        self.assertEqual(argv[argv.index("--model") + 1], "test-model")
+        self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
         allowed = argv[argv.index("--allowedTools") + 1:argv.index("--append-system-prompt")]
         self.assertEqual(allowed, ["Bash(calypso-cli transcribe *)", "Bash(calypso-cli say *)"])

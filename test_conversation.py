@@ -45,7 +45,7 @@ class ConversationTests(unittest.TestCase):
         self.agent.listen_for("Calypso", partial(main.converse, patience=self.patience, mute=self.mic_muting.append))
         self.addCleanup(self.agent.close)
         self.addCleanup(self.agent.cancel)
-        self.enterContext(patch("main.CONFIG", config.DEFAULTS))
+        self.enterContext(patch("main.SETTINGS", config.DEFAULTS))
         self.enterContext(patch("main.threading.Timer", side_effect=self.timer))
         self.command = {"description_like": "Test command", "steps": self.steps}
         self.enterContext(patch("main.COMMANDS", [self.command]))
@@ -81,7 +81,7 @@ class ConversationTests(unittest.TestCase):
             self.assertEqual(self.errors, [])
 
     def test_assistant_caption_tracks_waking_and_sleeping_between_stt_updates(self):
-        monitor = VoiceMonitor(main.NAME, wake_phrase=main.TRIGGER)
+        monitor = VoiceMonitor(main.NAME, wake_phrase=main.WAKEUP)
         console = Console(width=80, height=24)
         monitor.user.set_caption("A partial sentence")
 
@@ -90,7 +90,7 @@ class ConversationTests(unittest.TestCase):
 
         def conversation(_seconds):
             self.assertEqual(caption_color(), Color.parse(LIGHT_GREY))
-            self.hear(main.TRIGGER)
+            self.hear(main.WAKEUP)
             self.assertEqual(caption_color(), Color.parse(AQUA))
             self.hear("forget it")
             self.assertEqual(caption_color(), Color.parse(LIGHT_GREY))
@@ -165,9 +165,9 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(self.spoken[-1], "Second?")
         self.hear("part...")
         self.timers[-1].fire()
-        self.assertEqual(self.spoken[-1], main.one_of("nudge", "part..."))
+        self.assertEqual(self.spoken[-1], main.one_of("nudge_say", "part..."))
         self.timers[-1].fire()
-        self.assertEqual(self.spoken[-1], main.one_of("goodbye", "part..."))
+        self.assertEqual(self.spoken[-1], main.one_of("goodbye_say", "part..."))
         self.assertFalse(self.agent.is_active)
         self.assertNotIn("Done", self.spoken)
 
@@ -192,10 +192,10 @@ class ConversationTests(unittest.TestCase):
             {"say": "Saved $place $date"},
         ]
         self.hear("Calypso", "plan", "Rome", "forget it")
-        self.assertEqual(self.spoken[-1], main.one_of("quit_ack", "forget it"))
+        self.assertEqual(self.spoken[-1], main.one_of("quit_ack_say", "forget it"))
         self.assertFalse(self.agent.is_active)
         self.hear("Calypso", "plan", "Paris", "start over")
-        self.assertEqual(self.spoken[-2:], [main.one_of("restart_ack"), main.one_of("trigger_ack")])
+        self.assertEqual(self.spoken[-2:], [main.one_of("restart_ack_say"), main.one_of("wakeup_ack_say")])
         self.hear("plan", "London", "tomorrow")
         self.assertEqual(self.spoken[-1], "Saved London tomorrow")
         self.assertFalse(self.agent.is_active)
@@ -207,13 +207,13 @@ class ConversationTests(unittest.TestCase):
             {"say": "Saved $place $date"},
         ]
         self.hear("Calypso", "plan", "Paris", "I might...", "let me say that again")
-        self.assertEqual(self.spoken[-2:], [main.one_of("rephrase_ack"), "When for Paris?"])
+        self.assertEqual(self.spoken[-2:], [main.one_of("rephrase_ack_say"), "When for Paris?"])
         self.hear("garbled...")
         self.assertNotIn("earlier", self.jev.call_args.kwargs["state"])
         self.assertNotIn("coherent", self.jev.call_args.kwargs["questions"])
         stale = self.timers[-1]
         self.hear("word salad")
-        self.assertEqual(self.spoken[-1], main.one_of("ask_again"))
+        self.assertEqual(self.spoken[-1], main.one_of("ask_again_say"))
         stale.fire()
         self.hear("tomorrow")
         self.assertEqual(self.jev.call_args.kwargs["state"]["asked"], "When for Paris?")
@@ -224,7 +224,7 @@ class ConversationTests(unittest.TestCase):
         self.steps = [{"say": "Heard $speech"}]
         self.hear("Calypso", "garbled...", "word salad")
         self.assertTrue(self.agent.is_active)
-        self.assertEqual(self.spoken[-1], main.one_of("ask_again"))
+        self.assertEqual(self.spoken[-1], main.one_of("ask_again_say"))
         self.hear("another request")
         self.assertEqual(self.spoken[-1], "Heard another request")
 
@@ -233,8 +233,8 @@ class ConversationTests(unittest.TestCase):
         def assistant(debug, monitor=None):
             dispatch = self.agent.handle_utterance
 
-            def dictate(trigger):
-                dispatch(trigger)
+            def dictate(start):
+                dispatch(start)
                 for text in ("start over", "let me say that again", "garbled...", "word salad", "fresh text"):
                     self.patience.on_line_started(None)
                     dispatch(text)
@@ -246,8 +246,8 @@ class ConversationTests(unittest.TestCase):
         with patch.object(main, "assistant", assistant):
             self.assertEqual(cli.transcribe("What text?", False), "fresh text")
         self.assertEqual(self.spoken, [
-            "What text?", main.one_of("restart_ack"), "What text?",
-            main.one_of("rephrase_ack"), "What text?", main.one_of("ask_again"),
+            "What text?", main.one_of("restart_ack_say"), "What text?",
+            main.one_of("rephrase_ack_say"), "What text?", main.one_of("ask_again_say"),
         ])
 
     def test_blank_recognition_resumes_the_current_deadline(self):
@@ -259,9 +259,20 @@ class ConversationTests(unittest.TestCase):
         self.timers[-1].fire()
         self.assertFalse(self.agent.is_active)
 
-    def test_no_match_and_script_failure(self):
+    def test_no_match_lets_you_try_again_without_another_wake_word(self):
+        self.steps = [{"say": "Heard $speech"}]
         self.hear("Calypso", "unmatched request")
-        self.assertEqual(self.spoken[-1], main.one_of("dont_know", "unmatched request"))
+        self.assertEqual(self.spoken[-1], main.one_of("dont_know_say", "unmatched request"))
+        self.assertTrue(self.agent.is_active)
+        self.timers[-1].fire()
+        self.assertEqual(self.spoken[-1], main.one_of("nudge_say"))
+        self.hear("unmatched request")
+        self.assertEqual(self.spoken[-1], main.one_of("dont_know_say", "unmatched request"))
+        self.hear("another request")
+        self.assertEqual(self.spoken[-1], "Heard another request")
+        self.assertFalse(self.agent.is_active)
+
+    def test_script_failure_ends_the_command(self):
         self.steps = [{"run": f"{shlex.quote(sys.executable)} -c 'raise SystemExit(23)'"}, {"say": "Done"}]
         with self.assertLogs("calypso", level="ERROR") as logged:
             self.hear("Calypso", "try it")
@@ -273,14 +284,14 @@ class ConversationTests(unittest.TestCase):
 
     def test_continue_goes_on_only_when_the_answer_means_yes(self):
         self.steps = [
-            {"continue_like": "Shall I?", "save_as": "answer", "say_if_yes": "On it: $answer.", "say_if_no": "$goodbye"},
+            {"continue_like": "Shall I?", "save_as": "answer", "say_if_yes": "On it: $answer.", "say_if_no": "$goodbye_say"},
             {"say": "Done"},
         ]
         self.hear("Calypso", "tidy up", "sure")
         self.assertEqual(self.jev.call_args.kwargs["state"], {"asked": "Shall I?", "said": "sure"})
         self.assertEqual(self.spoken[-2:], ["On it: sure.", "Done"])
         self.hear("Calypso", "tidy up", "not now")
-        self.assertEqual(self.spoken[-1], main.one_of("goodbye"))
+        self.assertEqual(self.spoken[-1], main.one_of("goodbye_say"))
         self.assertEqual(self.spoken.count("Done"), 1)
         self.assertFalse(self.agent.is_active)
 
@@ -289,9 +300,9 @@ class ConversationTests(unittest.TestCase):
         self.steps = [{"say": "The secret"}]
         self.hear("Calypso", "tell me", "Tango Delta 660")
         self.assertIs(self.jev.call_args.kwargs["questions"]["yes"], main.AUTH_CODE)
-        self.assertEqual(self.spoken[-2:], [main.one_of("auth_code_request"), "The secret"])
+        self.assertEqual(self.spoken[-2:], [main.one_of("auth_code_request_say"), "The secret"])
         self.hear("Calypso", "tell me", "Tango Tango")
-        self.assertEqual(self.spoken[-1], main.one_of("auth_code_rejected", "Tango Tango"))
+        self.assertEqual(self.spoken[-1], main.one_of("auth_code_rejected_say", "Tango Tango"))
         self.assertEqual(self.spoken.count("The secret"), 1)
         self.assertFalse(self.agent.is_active)
 
@@ -300,7 +311,7 @@ class ConversationTests(unittest.TestCase):
             agent = Path(directory) / "agents.py"
             agent.write_text(AGENT)
             self.enterContext(patch("main.AGENTS", agent))
-            self.command |= {"model": "test-model", "prompt": "tidy $place with $model"}
+            self.command |= {"model": "haiku", "prompt": "tidy $place with $model"}
             self.steps = [
                 {"ask": "Where?", "save_as": "place"},
                 {"run_agent": "$prompt, exit $code", "save_as": "report", "status_as": "status"},
@@ -310,38 +321,38 @@ class ConversationTests(unittest.TestCase):
                 with self.subTest(status=status), patch.dict(os.environ, code=code):
                     with self.assertLogs("calypso", "ERROR") if status == "failed" else nullcontext():
                         self.hear("Calypso", "tidy up", "the desk")
-                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with test-model, exit {code}")
+                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with haiku, exit {code}")
             self.assertEqual(self.mic_muting, [True, False] * 3)
 
 
 class ConfigTests(unittest.TestCase):
     def validate(self, commands=(), agent_commands=(), **settings):
         config.validate_commands(
-            config.DEFAULTS | settings | {"commands": list(commands), "agent_commands": list(agent_commands)}
+            {"assistant": config.DEFAULTS | settings, "commands": list(commands), "agent_commands": list(agent_commands)}
         )
 
     def test_existing_config_gets_recovery_defaults_and_saves_custom_phrase_lists(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "calypso.toml"
-            path.write_text('assistant_name = "Calypso"\n')
+            path.write_text('[assistant]\nassistant_name = "Calypso"\n')
             with patch.object(config, "PATH", path):
-                settings = config.load()
+                settings = config.load()["assistant"]
                 self.assertIn("let me say that again", settings["restart_like"])
-                self.assertEqual(settings["ask_again"], ["I don't get it, could you say it again?"])
+                self.assertEqual(settings["ask_again_say"], ["I don't get it, could you say it again?"])
                 settings["restart_like"] = ["from the top", "I'll reword it"]
-                settings["ask_again"] = ["One more time?", "I heard $speech. Say it again?"]
+                settings["ask_again_say"] = ["One more time?", "I heard $speech. Say it again?"]
                 config.save(settings)
-                saved = config.load()
+                saved = config.load()["assistant"]
                 self.assertEqual(saved["restart_like"], settings["restart_like"])
-                self.assertEqual(saved["ask_again"], settings["ask_again"])
-                with patch("config.random.choice", return_value=saved["ask_again"][1]):
-                    self.assertEqual(config.one_of(saved, "ask_again", "noise"), "I heard noise. Say it again?")
+                self.assertEqual(saved["ask_again_say"], settings["ask_again_say"])
+                with patch("config.random.choice", return_value=saved["ask_again_say"][1]):
+                    self.assertEqual(config.one_of(saved, "ask_again_say", "noise"), "I heard noise. Say it again?")
 
     def test_unknown_ambiguous_and_legacy_steps(self):
         ask = {"ask": "Where?", "save_as": "place"}
         for steps in ([], [{"ask": "Where?"}], [ask, ask], [{"say": "$later"}],
                       [{"say": "Hello", "run": "true"}], [ask | {"save_as": "speech"}],
-                      [ask | {"save_as": "PATH"}], [ask | {"save_as": "goodbye"}],
+                      [ask | {"save_as": "PATH"}], [ask | {"save_as": "goodbye_say"}],
                       [{"continue_like": "Go on?"}], [{"continue_like": "Go on?", "save_as": "a", "say_if": "OK"}],
                       [{"run": 'open "unbalanced'}]):
             with self.subTest(steps=steps), self.assertRaisesRegex(SystemExit, "command 1"):
@@ -353,27 +364,35 @@ class ConfigTests(unittest.TestCase):
 
     def test_agent_commands_and_authorization(self):
         steps = [
-            {"continue_like": "Use $model for $prompt?", "save_as": "go", "say_if_no": "$goodbye, $go"},
+            {"continue_like": "Use $model for $prompt?", "save_as": "go", "say_if_no": "$goodbye_say, $go"},
             {"run_agent": "$prompt in $HOME", "save_as": "report", "status_as": "status"},
             {"say": "$status: $report"},
         ]
-        agent = {"description_like": "Tidy", "model": "m", "prompt": "Tidy $HOME", "steps": steps}
+        agent = {"description_like": "Tidy", "model": "sonnet", "prompt": "Tidy $HOME", "steps": steps}
         self.validate(agent_commands=[agent | {"auth_required": True}], auth_code_like="Tango six")
         for where, commands, agents, error in (
             ("command 1", [agent | {"steps": steps[1:2]}], [], "belong in \\[\\[agent_commands\\]\\]"),
-            ("agent command 1", [], [agent | {"model": " "}], "model and the prompt"),
+            ("agent command 1", [], [agent | {"model": "claude-opus-5-5"}], "set model to haiku, sonnet or opus"),
+            ("agent command 1", [], [agent | {"prompt": " "}], "provide the prompt"),
             ("agent command 1", [], [agent | {"auth_required": True}], "set auth_code_like"),
             ("agent command 1", [], [agent | {"auth_required": "yes"}], "true or false"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(SystemExit, f"{where}.*{error}"):
                 self.validate(commands, agents)
 
-    def test_settings_from_before_the_rename_name_the_new_key(self):
+    def test_settings_from_before_name_where_they_go_now(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "calypso.toml"
-            path.write_text('trigger = "Hey Calypso"\n')
-            with patch.object(config, "PATH", path), self.assertRaisesRegex(SystemExit, "rename trigger to trigger_like"):
-                config.load()
+            for text, error in (
+                ('user_name = "Carlos"\n', "move user_name under \\[assistant\\]"),
+                ('[assistant]\ntrigger_like = "Hey Calypso"\n', "rename trigger_like to wakeup_like"),
+                ('[assistant]\ntrigger_ack = ["Yes?"]\n', "rename trigger_ack to wakeup_ack_say"),
+                ('[assistant]\nnudge = ["And...?"]\n', "rename nudge to nudge_say"),
+            ):
+                path.write_text(text)
+                with self.subTest(text=text), patch.object(config, "PATH", path):
+                    with self.assertRaisesRegex(SystemExit, error):
+                        config.load()
 
 
 if __name__ == "__main__":

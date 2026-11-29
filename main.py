@@ -1,10 +1,11 @@
 """Calypso: a voice-controlled assistant built on Moonshine Voice.
 
-Say her trigger ("Calypso" by default) to get her attention, and she answers
-("Yes?"). Then ask, in your own words, for something one of the commands in
-calypso.toml does: TypeSafe's Jev picks the command whose description_like
+Say her wake-up phrase ("Calypso" by default) to get her attention, and she
+answers ("Yes?"). Then ask, in your own words, for something one of the commands
+in calypso.toml does: TypeSafe's Jev picks the command whose description_like
 fits, and she follows its steps in order: she asks and says things, runs
-programs, and hands tasks to AI agents (commands/agents.py).
+programs, and hands tasks to AI agents (commands/agents.py). If none fits, she
+says so and lets you try again.
 
 She waits until you've finished your sentence, so you can stop to think: Jev
 also judges whether what you've said so far is finished, and whether you'd
@@ -14,7 +15,7 @@ rather call it off ("nah, forget it"). If you go quiet mid-sentence she asks
 Run with `uv run main.py`, with TYPESAFE_API_KEY set for Jev. The first run
 downloads the speech models. Add --debug to hear a tone whenever she has
 understood you (or hasn't), and to see Jev's judgments. Run with --config to
-set her up: her name, languages, voice and trigger.
+set her up: her name, languages, voice and wake-up phrase.
 """
 
 import argparse
@@ -47,19 +48,20 @@ AGENTS = FOLDER / "commands" / "agents.py"  # What run_agent steps hand their pr
 
 # Match the opening request against the descriptions in calypso.toml.
 CONFIG = config.load()
-NAME = CONFIG["assistant_name"]
-TRIGGER = config.fill(CONFIG["trigger_like"], CONFIG)  # What wakes her up.
-QUIT_INTENTS = [config.fill(intent, CONFIG) for intent in CONFIG["quit_like"]]
-RESTART_INTENTS = [config.fill(intent, CONFIG) for intent in CONFIG["restart_like"]]
+SETTINGS = CONFIG["assistant"]  # Her settings and phrases.
+NAME = SETTINGS["assistant_name"]
+WAKEUP = config.fill(SETTINGS["wakeup_like"], SETTINGS)  # What wakes her up.
+QUIT_INTENTS = [config.fill(intent, SETTINGS) for intent in SETTINGS["quit_like"]]
+RESTART_INTENTS = [config.fill(intent, SETTINGS) for intent in SETTINGS["restart_like"]]
 COMMANDS = CONFIG["commands"] + CONFIG["agent_commands"]  # Both are matched the same way.
 
 
 def one_of(phrases, speech=""):
-    """One of her phrases from calypso.toml, such as "nudge", picked at random.
+    """One of her phrases from calypso.toml, such as "nudge_say", picked at random.
 
     `speech`, what the user has said so far, fills in $speech.
     """
-    return config.one_of(CONFIG, phrases, speech)
+    return config.one_of(SETTINGS, phrases, speech)
 
 
 jev = TypeSafeClient()  # Reads TYPESAFE_API_KEY.
@@ -168,7 +170,7 @@ DICTATION = {
 AUTH_CODE = Noul(
     instructions={
         "context": "`said` is a person's answer, as transcribed by speech recognition, when asked for their authorization code.",
-        "code": CONFIG["auth_code_like"],
+        "code": SETTINGS["auth_code_like"],
         "question": "Did the person say the code in `code`?",
     },
     criteria=NoulCriteria(
@@ -280,11 +282,11 @@ class Patience(TranscriptEventListener):
     @contextlib.contextmanager
     def waiting(self, prompt, sentence):
         def give_up():
-            self.agent.say(one_of("goodbye", sentence))
+            self.agent.say(one_of("goodbye_say", sentence))
             self.agent.cancel()  # Closes the suspended flow, including this wait.
 
         def remind():
-            self.agent.say(prompt if prompt and not sentence else one_of("nudge", sentence))
+            self.agent.say(prompt if prompt and not sentence else one_of("nudge_say", sentence))
             self._schedule(GIVE_UP_AFTER, give_up)
 
         with self.lock:
@@ -329,30 +331,32 @@ def listen(d, patience, prompt, *, opening=False):
         with activity(patience.monitor, "Thinking"):
             action, command = judge(state)
         if action == "quit":
-            yield d.say(one_of("quit_ack", sentence))
+            yield d.say(one_of("quit_ack_say", sentence))
             return None, None
         if action == "finished":
             return sentence, command
         if action == "conversation":
-            yield d.say(one_of("restart_ack", sentence))
+            yield d.say(one_of("restart_ack_say", sentence))
             d.restart()
         if action == "answer":
-            yield d.say(one_of("rephrase_ack", sentence))
+            yield d.say(one_of("rephrase_ack_say", sentence))
             if prompt:
                 yield d.say(prompt)
             sentence = ""
         elif action == "ask_again":
-            yield d.say(one_of("ask_again", sentence))
+            yield d.say(one_of("ask_again_say", sentence))
             sentence = ""
 
 
 def converse(d, patience, mute):
     """Match one opening request, then follow its steps in this same Dialog."""
-    speech, command = yield from listen(d, patience, one_of("trigger_ack"), opening=True)
+    speech, command = yield from listen(d, patience, one_of("wakeup_ack_say"), opening=True)
+    while speech is not None and command is None:
+        # No command does that: she says so, and listens for another try. If
+        # you go quiet, she nudges you, then says goodbye.
+        yield d.say(one_of("dont_know_say", speech))
+        speech, command = yield from listen(d, patience, None, opening=True)
     if speech is None:
-        return
-    if command is None:
-        yield d.say(one_of("dont_know", speech))
         return
     if command.get("auth_required") and not (yield from authorized(d, patience)):
         return
@@ -360,16 +364,16 @@ def converse(d, patience, mute):
     answers = {}
     for index, step in enumerate(command["steps"], 1):
         if "prompt" in command:  # An agent command: $model, and its prompt with the answers so far.
-            prompt = config.fill(command["prompt"], CONFIG, speech, os.environ | answers)
+            prompt = config.fill(command["prompt"], SETTINGS, speech, os.environ | answers)
             answers |= {"model": command["model"], "prompt": prompt}
         if "ask" in step:
-            prompt = config.fill(step["ask"], CONFIG, speech, answers)
+            prompt = config.fill(step["ask"], SETTINGS, speech, answers)
             answer, _ = yield from listen(d, patience, prompt)
             if answer is None:
                 return
             answers[step["save_as"]] = answer
         elif "continue_like" in step:
-            prompt = config.fill(step["continue_like"], CONFIG, speech, answers)
+            prompt = config.fill(step["continue_like"], SETTINGS, speech, answers)
             answer, _ = yield from listen(d, patience, prompt)
             if answer is None:
                 return
@@ -378,13 +382,13 @@ def converse(d, patience, mute):
                 agreed = yes({"asked": prompt, "said": answer}, GOES_ON)
             reply = step.get("say_if_yes" if agreed else "say_if_no")
             if reply:
-                yield d.say(config.fill(reply, CONFIG, speech, answers))
+                yield d.say(config.fill(reply, SETTINGS, speech, answers))
             if not agreed:
                 return
         elif "say" in step:
-            yield d.say(config.fill(step["say"], CONFIG, speech, answers))
+            yield d.say(config.fill(step["say"], SETTINGS, speech, answers))
         elif "run_agent" in step:
-            prompt = config.fill(step["run_agent"], CONFIG, speech, os.environ | answers)
+            prompt = config.fill(step["run_agent"], SETTINGS, speech, os.environ | answers)
             with muted(mute):  # Also while the agent asks you things with calypso-cli.
                 report, status = hand_over(command["model"], prompt, environment(speech, answers), patience.monitor)
             answers[step["save_as"]] = report
@@ -402,19 +406,19 @@ def converse(d, patience, mute):
 
 def authorized(d, patience):
     """Ask for the authorization code: whether the user said it. If not, she says so."""
-    answer, _ = yield from listen(d, patience, one_of("auth_code_request"))
+    answer, _ = yield from listen(d, patience, one_of("auth_code_request_say"))
     if answer is None:
         return False
     with activity(patience.monitor, "Thinking"):
         if yes({"said": answer}, AUTH_CODE, AUTH_THRESHOLD):
             return True
-    yield d.say(one_of("auth_code_rejected", answer))
+    yield d.say(one_of("auth_code_rejected_say", answer))
     return False
 
 
 def environment(speech, answers):
     """What run and run_agent steps get: her environment, the answers so far, and the names."""
-    return os.environ | answers | {"speech": speech, "user_name": CONFIG["user_name"], "assistant_name": NAME}
+    return os.environ | answers | {"speech": speech, "user_name": SETTINGS["user_name"], "assistant_name": NAME}
 
 
 def program(line, names):
@@ -467,13 +471,13 @@ def command_output(monitor):
 
 def setup(debug):
     """Check the settings in calypso.toml, and show debug output if asked to."""
-    if not CONFIG["assistant_voice"].startswith("kokoro_"):
+    if not SETTINGS["assistant_voice"].startswith("kokoro_"):
         raise SystemExit(
-            "calypso.toml: assistant_voice must be a kokoro_ voice "
+            "calypso.toml [assistant]: assistant_voice must be a kokoro_ voice "
             "(pick one with `calypso-cli config` or `main.py --config`)."
         )
-    if empty := [key for key in config.LISTS if not CONFIG[key]]:
-        raise SystemExit(f"calypso.toml: {', '.join(empty)} need at least one phrase.")
+    if empty := [key for key in config.LISTS if not SETTINGS[key]]:
+        raise SystemExit(f"calypso.toml [assistant]: {', '.join(empty)} need at least one phrase.")
     logging.basicConfig(format="%(message)s")
     log.setLevel(logging.DEBUG if debug else logging.INFO)
 
@@ -502,11 +506,11 @@ def assistant(debug=False, monitor=None):
     # Our own microphone, so Patience hears when you start talking again.
     # The agent listens to it instead of opening its own.
     mic = ScopeMic(monitor) if monitor else MicTranscriber()
-    mic.language(CONFIG["user_language"])
+    mic.language(SETTINGS["user_language"])
 
     agent = (
         CalypsoAgent()
-        .language(CONFIG["user_language"])
+        .language(SETTINGS["user_language"])
         .use_text_to_speech(voice)
         .use_mic_transcriber(mic)
         .beeps(debug)  # The "got it" and "didn't get that" tones.
@@ -535,17 +539,17 @@ def assistant(debug=False, monitor=None):
 
 def configured_voice(monitor=None):
     voice = ScopeVoice(monitor) if monitor else TextToSpeech()
-    return voice.language(CONFIG["assistant_language"]).voice(CONFIG["assistant_voice"])
+    return voice.language(SETTINGS["assistant_language"]).voice(SETTINGS["assistant_voice"])
 
 
 def run_assistant(debug=False, visualizer=True):
-    """Run Calypso: listen for her trigger and do what you ask, until Ctrl+C."""
-    with voice_monitor(NAME, visualizer and not debug, wake_phrase=TRIGGER) as monitor:
+    """Run Calypso: listen for her wake-up phrase and do what you ask, until Ctrl+C."""
+    with voice_monitor(NAME, visualizer and not debug, wake_phrase=WAKEUP) as monitor:
         setup(debug)
         with assistant(debug, monitor) as (agent, patience, mute):
             if not monitor:
                 agent.on_heard(lambda text: print(f"You: {text}"))
-            agent.listen_for(TRIGGER, partial(converse, patience=patience, mute=mute))
+            agent.listen_for(WAKEUP, partial(converse, patience=patience, mute=mute))
             agent.load()
             if monitor:
                 monitor.is_awake = lambda: agent.is_active
@@ -553,7 +557,7 @@ def run_assistant(debug=False, visualizer=True):
             with activity(monitor, "Listening"):
                 agent.start_listening()
                 if not monitor:
-                    print(f'Say "{TRIGGER}" to wake {NAME} up. Press Ctrl+C to stop.')
+                    print(f'Say "{WAKEUP}" to wake {NAME} up. Press Ctrl+C to stop.')
                 try:
                     while True:
                         time.sleep(0.1)  # Speech is handled on the audio thread.
@@ -573,7 +577,7 @@ def main():
     parser.add_argument(
         "--config",
         action="store_true",
-        help="set her up in calypso.toml: names, languages, voice and trigger, tested live",
+        help="set her up in calypso.toml: names, languages, voice and wake-up phrase, tested live",
     )
     args = parser.parse_args()
     try:
