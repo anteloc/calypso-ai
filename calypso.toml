@@ -2,6 +2,9 @@
 # `uv run calypso-cli config` (or `uv run main.py --config`) walks you through the settings
 # below, and tests the trigger.
 #
+# Keys ending in _like are matched by meaning, so anything that means the same counts.
+# Every other value is said, run or passed exactly as written.
+#
 # Settings. In text, $user_name and $assistant_name stand for their values, anywhere:
 # "So, $user_name, what else?" (write ${user_name} when letters follow right after).
 #   user_name           your name; "" for none
@@ -9,10 +12,12 @@
 #   assistant_name      her name
 #   assistant_language  the language she speaks: "en-gb", "en-us", "es-es", ...
 #   assistant_voice     her voice: one of the kokoro_ voices for assistant_language
-#   trigger             what you say to wake her up
-#   quit_intent         examples of what you say to call a request off, in your language:
-#                       Jev recognizes anything that means the same
-#   restart_intent      examples of restarting the conversation or rephrasing one answer
+#   trigger_like        what you say to wake her up
+#   quit_like           examples of what you say to call a request off, in your language
+#   restart_like        examples of restarting the conversation or rephrasing one answer
+#   auth_code_like      the code commands with auth_required ask for. Radio words work
+#                       best, as speech recognition writes them down reliably. Pick your
+#                       own, and mind that this file is plain text, under version control.
 #
 # Her phrases: each is a list, and she says one of them, picked at random. In them,
 # $speech is what you've said so far: "I don't know how to do that, I've heard: $speech."
@@ -24,15 +29,18 @@
 #   ask_again           what she says when speech recognition garbled the current turn
 #   restart_ack         what she says before restarting the whole conversation
 #   rephrase_ack        what she says before repeating just the current question
+#   auth_code_request   what she asks when a command needs the authorization code
+#   auth_code_rejected  what she says when the code doesn't match ($speech: what she heard)
 
 user_name = "Carlos"
 user_language = "en"
 assistant_name = "Calypso"
 assistant_language = "en-gb"
 assistant_voice = "kokoro_bf_isabella"
-trigger = "$assistant_name"
-quit_intent = ["nah, forget it", "leave it be", "better don't do anything"]
-restart_intent = ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]
+trigger_like = "$assistant_name"
+quit_like = ["nah, forget it", "leave it be", "better don't do anything"]
+restart_like = ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]
+auth_code_like = "Tango Delta six six zero"
 trigger_ack = ["Yes $user_name?"]
 nudge = ["What else?"]
 goodbye = ["Ok, call me if you need something else."]
@@ -41,21 +49,32 @@ dont_know = ["I don't know how to do that, I've heard: $speech. Call me again if
 ask_again = ["I don't get it, could you say it again?"]
 restart_ack = ["Let's start the whole conversation over."]
 rephrase_ack = ["Let's try just this question again."]
+auth_code_request = ["What's the authorization code?"]
+auth_code_rejected = ["Sorry, that's not the code."]
 
-# Describe what each command does for Jev. Calypso follows its steps in order.
-# ask collects a finished answer under save_as. Later ask, say and run steps
-# can use it as $name. In run scripts, quote shell variables like "$query".
-# $speech is the opening request throughout the command.
+# Commands. Jev picks the one whose description_like fits what you ask for, and she
+# follows its steps in order. With auth_required = true, she asks for auth_code_like first.
+#   ask             say a question, and save the finished answer under save_as
+#   say             say a text
+#   continue_like   ask whether to go on, and save the answer under save_as. If it means
+#                   yes, she says say_if_yes and goes on; if not, say_if_no, and stops.
+#                   Both are optional.
+#   run             run a program with its arguments, with no shell: the line is split
+#                   into arguments first, then $names are filled into each, so an answer
+#                   is one argument whatever it says. commands/*.py run on her Python.
+#                   Use / in paths, on Windows too.
+# Saved answers are $name in later steps, and so is $speech, the opening request.
+# $goodbye, and each of her other phrases, says one of those phrases.
 
 [[commands]]
-description = "to play music, songs, albums and playlists from Spotify."
+description_like = "to play music, songs, albums and playlists from Spotify."
 steps = [
     { say = "Playing Spotify" },
-    { run = "/Applications/Spotify.app/Contents/MacOS/spotify_cli open && sleep 3 && /Applications/Spotify.app/Contents/MacOS/spotify_cli play" },
+    { run = "commands/spotify.py" },
 ]
 
 [[commands]]
-description = '''
+description_like = '''
 For searching the web: looking something up on the Internet, whether it's facts, train times,
 places, prices, how-to guides, reviews, or anything else the person wants to find online.
 This is the command for any request to search, Google, look up, or find something on the Internet,
@@ -64,49 +83,62 @@ even when they haven't said what to search for yet.
 steps = [
     { ask = "What do you want me to search for?", save_as = "query" },
     { say = "A second..." },
-    { run = '''
-        encoded=$(printf '%s' "$query" | jq -sRr @uri) &&
-            open "https://www.google.com/search?q=$encoded"
-    ''' },
+    { run = "commands/web_search.py $query" },
 ]
 
 [[commands]]
-description = "Open the Downloads folder in Finder so the user can see their downloaded files."
+description_like = "Open the Downloads folder in Finder so the user can see their downloaded files."
 steps = [
-    { run = 'open "$HOME/Downloads"' },
+    { run = "commands/open_downloads.py" },
 ]
 
 [[commands]]
-description = "Take a screenshot of the main display and save the image on the Desktop."
+description_like = "Take a screenshot of the main display and save the image on the Desktop."
 steps = [
-    { run = '''screencapture -mx "$HOME/Desktop/Screenshot $(date '+%Y-%m-%d at %H.%M.%S')-$$.png"''' },
+    { run = "commands/screenshot.py" },
     { say = "I saved the screenshot to your Desktop." },
 ]
 
 [[commands]]
-description = "Dictate text to the Mac clipboard so the user can paste their words into another app."
+description_like = "Dictate text to the Mac clipboard so the user can paste their words into another app."
 steps = [
     { ask = "What text would you like to copy?", save_as = "text" },
-    { run = '''printf '%s' "$text" | LC_ALL=en_US.UTF-8 pbcopy''' },
+    { run = "commands/clipboard.py $text" },
     { say = "Copied. You can paste it now." },
 ]
 
 [[commands]]
-description = "Add a to-do to the default list in Apple Reminders. This creates an undated task the user can check off later."
+description_like = "Add a to-do to the default list in Apple Reminders. This creates an undated task the user can check off later."
 steps = [
     { ask = "What task should I add to Reminders?", save_as = "task" },
-    { run = '''
-        osascript -e 'on run argv
-            set taskName to item 1 of argv
-            tell application "Reminders" to make new reminder at end of reminders of default list with properties {name:taskName}
-        end run' -- "$task" >/dev/null
-    ''' },
+    { run = "commands/reminders.py $task" },
     { say = "Added to your reminders." },
 ]
 
 [[commands]]
-description = "Keep the Mac and its display awake for one hour, for example during a presentation or download."
+description_like = "Keep the Mac and its display awake for one hour, for example during a presentation or download."
 steps = [
-    { run = "caffeinate -di -t 3600 >/dev/null 2>&1 &" },
+    { run = "commands/keep_awake.py --minutes 60" },
     { say = "I’ll keep your Mac awake for an hour." },
+]
+
+# Agent commands hand a task to an AI agent, Claude Code, with commands/agents.py. The
+# agent may do what your Claude Code settings allow, and ask you things in her voice.
+#   model           the agent's model; $model in the steps
+#   prompt          the task; $prompt in the steps, with the answers so far and
+#                   environment variables ($HOME) filled in
+#   run_agent       hand this text to the agent, usually "$prompt". Its report is saved
+#                   under save_as, and, with status_as, "done", "not done" or "failed".
+#                   She goes on with the next steps either way.
+
+[[agent_commands]]
+auth_required = true  # She reads your files, so she asks for the code first.
+description_like = "Find files on this computer about a topic, and say where they are and what they're about."
+model = "haiku"
+prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
+steps = [
+    { ask = "What should I look for?", save_as = "topic" },
+    { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it. This can take a minute.", say_if_no = "$goodbye" },
+    { run_agent = "$prompt", save_as = "report" },
+    { say = "$report" },
 ]

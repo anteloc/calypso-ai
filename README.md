@@ -18,7 +18,9 @@ The first run downloads about 550 MB of speech models; after that, speech works 
 
 To see what she makes of what you say, run `uv run calypso-cli --debug assistant` (or `uv run main.py --debug`). She then plays a "got it" tone whenever she has understood you, and a "didn't get that" tone when she hasn't. The log shows Jev’s completion and cancellation scores, plus the best matching description for an opening request.
 
-Web search uses `jq` and the default browser. Spotify uses its configured player executable. The other five commands use built-in macOS tools. If macOS asks for access on first use, screenshot capture and Reminders automation have separate controls in System Settings → Privacy & Security. [Screen recording permissions](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) · [Automation permissions](https://support.apple.com/guide/mac-help/mchl108e1718/mac)
+Her commands are Python scripts in [commands/](commands/), and most of them work on macOS, Linux and Windows. Spotify (through the `spotify_cli` inside Spotify.app) and Reminders are macOS-only so far. On Linux, the clipboard needs `xclip`, `xsel` or `wl-clipboard`. If macOS asks for access on first use, screenshot capture and Reminders automation have separate controls in System Settings → Privacy & Security. [Screen recording permissions](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) · [Automation permissions](https://support.apple.com/guide/mac-help/mchl108e1718/mac)
+
+Agent commands also need [Claude Code](https://claude.com/claude-code), signed in, as `claude` on your PATH.
 
 ## Terminal voice monitor
 
@@ -49,6 +51,8 @@ uv run calypso-cli config  # or: uv run main.py --config
 
 It walks you through her settings, which it saves at the top of [calypso.toml](calypso.toml). Press Enter to keep a value, or Ctrl+C to quit without saving.
 
+**Exact, or by meaning.** Keys ending in `_like` are matched by meaning, so anything you say that means the same counts. Jev matches most of them, and Moonshine matches the trigger. Every other value is said, run or passed exactly as written.
+
 | Setting | What it is | Default |
 | --- | --- | --- |
 | `user_name` | Your name, optional | none |
@@ -56,9 +60,10 @@ It walks you through her settings, which it saves at the top of [calypso.toml](c
 | `assistant_name` | Her name | `Calypso` |
 | `assistant_language` | The language she speaks | `en-gb` |
 | `assistant_voice` | Her voice: you hear each kokoro voice for her language, saying her answers, and pick one | `kokoro_bf_isabella` |
-| `trigger` | What you say to wake her up, such as "Wake up $assistant_name" | `$assistant_name` |
-| `quit_intent` | Examples of what you say to call a request off, in your language. Jev recognizes anything that means the same | `["nah, forget it", "leave it be", "better don't do anything"]` |
-| `restart_intent` | Examples in your language for restarting the whole conversation or rephrasing the current answer. Jev recognizes similar requests and chooses the scope from your words. | `["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]` |
+| `trigger_like` | What you say to wake her up, such as "Wake up $assistant_name" | `$assistant_name` |
+| `quit_like` | Examples of what you say to call a request off, in your language. Jev recognizes anything that means the same | `["nah, forget it", "leave it be", "better don't do anything"]` |
+| `restart_like` | Examples in your language for restarting the whole conversation or rephrasing the current answer. Jev recognizes similar requests and chooses the scope from your words. | `["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]` |
+| `auth_code_like` | The code that commands with `auth_required` ask for. See [Ask for the code](#ask-for-the-code) | none |
 | `trigger_ack` | What she answers when woken, such as "How can I help, $user_name?" | `["Yes?"]` |
 | `nudge` | What she says when you go quiet mid-sentence, such as "So, $user_name...?" | `["And...?"]` |
 | `goodbye` | What she says when she stops waiting for the rest | `["Ok, call me if you need something else."]` |
@@ -67,10 +72,12 @@ It walks you through her settings, which it saves at the top of [calypso.toml](c
 | `ask_again` | What she asks when the accumulated transcript is unintelligible | `["I don't get it, could you say it again?"]` |
 | `restart_ack` | What she says before returning to the opening request | `["Let's start the whole conversation over."]` |
 | `rephrase_ack` | What she says before repeating the current question | `["Let's try just this question again."]` |
+| `auth_code_request` | What she asks when a command needs the authorization code | `["What's the authorization code?"]` |
+| `auth_code_rejected` | What she says when the code doesn't match. `$speech` is what she heard | `["Sorry, that's not the code."]` |
 
 Give her several phrases for a response and she picks one at random. In spoken text, `$user_name` and `$assistant_name` stand for the configured names. Use `${user_name}` when letters follow immediately afterward.
 
-In `nudge`, `goodbye`, `quit_ack`, `dont_know`, and the recovery phrases, `$speech` holds what you have said on the current turn. In `trigger_ack` it is empty.
+In `nudge`, `goodbye`, `quit_ack`, `dont_know`, `auth_code_rejected`, and the recovery phrases, `$speech` holds what you have said on the current turn. In `trigger_ack` it is empty.
 
 Last, it tests the trigger: you say it 3 times, and for each try you see what she heard and whether she woke up. If she missed any, test it again or pick another trigger. Uncommon names are often misheard, and a trigger she doesn't recognize leaves her deaf to you.
 
@@ -114,47 +121,117 @@ When two or more fragments come through garbled, Calypso clears the current answ
 
 ## Teach her something new
 
-Each `[[commands]]` entry in [calypso.toml](calypso.toml) has a `description` and a nonempty `steps` list. Describe what the command does so Jev can recognize when someone asks for it.
+Each `[[commands]]` entry in [calypso.toml](calypso.toml) has a `description_like` and a nonempty `steps` list. Describe what the command does so Jev can recognize when someone asks for it.
 
 | Step | What happens |
 | --- | --- |
 | `ask` with `save_as` | Speak a question and wait for a finished answer. Its name is available immediately to every following step. |
 | `say` | Speak the text with the available variables filled in. |
-| `run` | Run a shell line or multiline script with `/bin/sh`. Calypso mutes her microphone during the script and continues on success. A failure is reported in the terminal and ends the command. |
+| `continue_like` with `save_as`, and optionally `say_if_yes` and `say_if_no` | Ask whether to go on, and save the answer. If Jev judges that it means yes, she says `say_if_yes` and goes on. If not, she says `say_if_no` and the command ends there. |
+| `run` | Run a program with its arguments, such as `commands/web_search.py $query`. Calypso mutes her microphone while it runs, and continues on success. A failure is reported in the terminal and ends the command. |
+| `run_agent` with `save_as`, and optionally `status_as` | In [agent commands](#hand-it-to-an-agent) only: hand the text to an AI agent and save its report. |
+
+A `run` line has no shell, so it works the same on macOS, Linux and Windows:
+
+- The line is split into arguments, then `$names` are filled into each one. Your answer is always one argument, whatever it says, and is never run as code.
+- Quotes group words into one argument, as in a shell: `commands/reminders.py "Call $who"`.
+- Environment variables such as `$HOME` work too.
+- A program in Calypso's folder, such as `commands/web_search.py`, runs from there, and a `.py` program runs on her Python.
+- Pipes, `&&`, redirection and `&` don't work in a `run` line: put those in a script in [commands/](commands/).
+- On Windows too, write paths with `/`.
 
 The search command asks for a query, then opens the result in your browser.
 
 ```toml
 [[commands]]
-description = "Look up information on the public web when the user asks to Google something, look something up, or start a search."
+description_like = "Look up information on the public web when the user asks to Google something, look something up, or start a search."
 steps = [
     { ask = "What do you want me to search for?", save_as = "query" },
     { say = "A second..." },
-    { run = '''
-        encoded=$(printf '%s' "$query" | jq -sRr @uri) &&
-            open "https://www.google.com/search?q=$encoded"
-    ''' },
+    { run = "commands/web_search.py $query" },
 ]
 ```
 
-You can ask several questions in a row. Here, an answer of “Menorca” makes the next question “When would you like to visit Menorca?” The final script receives all three answers.
+You can ask several questions in a row. Here, an answer of “Menorca” makes the next question “When would you like to visit Menorca?” The reminder includes all three answers.
 
 ```toml
 [[commands]]
-description = "Save an idea for a trip I want to take."
+description_like = "Save an idea for a trip I want to take."
 steps = [
     { ask = "Where would you like to go?", save_as = "destination" },
     { ask = "When would you like to visit $destination?", save_as = "dates" },
     { ask = "What would you like to do there?", save_as = "activities" },
-    { run = '''
-        printf 'Destination: %s\nDates: %s\nActivities: %s\n\n' \
-            "$destination" "$dates" "$activities" >> "$HOME/trip-ideas.txt"
-    ''' },
+    { continue_like = "Shall I add a trip to $destination to your reminders?", save_as = "ok", say_if_no = "$goodbye" },
+    { run = 'commands/reminders.py "Trip to $destination, $dates: $activities"' },
     { say = "I've saved your trip idea." },
 ]
 ```
 
-Choose a unique `save_as` name starting with a lowercase letter, followed by lowercase letters, digits, or underscores. The names `speech`, `user_name`, and `assistant_name` are reserved. Throughout a command, `$speech` holds the opening request. Quote shell variables such as `"$query"` to pass the whole answer as one argument. Calypso supplies the values through the script’s environment. Saved answers expire at the end of the command.
+Choose a unique `save_as` name starting with a lowercase letter, followed by lowercase letters, digits, or underscores. The names `speech`, `user_name`, and `assistant_name` are reserved, and so are the names of her phrases. Throughout a command, `$speech` holds the opening request. In what she says, `$goodbye` or any other phrase name says one of those phrases. Programs also receive the answers as environment variables. Saved answers expire at the end of the command.
+
+### Ask for the code
+
+Add `auth_required = true` to a command, and she asks for your authorization code before anything else. If what you answer doesn't match `auth_code_like`, she says `auth_code_rejected` and does nothing.
+
+Jev compares the two by meaning, as speech recognition writes things down its own way: "Tango Delta 660" matches "Tango Delta six six zero". Radio words, like the NATO alphabet and digits, work best, because speech recognition writes them down reliably. Ordinary phrases tend to come back reworded.
+
+A code must match at 80%, a stricter threshold than Jev's other judgments. Run with `--debug` to see its score.
+
+Two things to keep in mind:
+
+- She says the code aloud, so anyone nearby hears it.
+- [calypso.toml](calypso.toml) is a plain text file. Pick your own code, and keep it out of anything you share.
+
+### The commands folder
+
+Calypso and her agents run the scripts in [commands/](commands/). Each one answers `--help`:
+
+```bash
+uv run commands/web_search.py --help
+```
+
+Most of them work on every platform, using Python packages such as `pyperclip` and `wakepy`. A command that needs a different implementation per platform is a small proxy instead, such as [commands/reminders.py](commands/reminders.py). It runs `commands/<platform>/<name>.*`, the one for `macos`, `linux` or `windows`, so whoever calls it needn't know how each platform does it.
+
+To support another platform, add an executable with the same name, such as `commands/linux/reminders.sh`.
+
+### Hand it to an agent
+
+An `[[agent_commands]]` entry hands a task to an AI agent, [Claude Code](https://claude.com/claude-code). It has a `description_like` and `steps`, like a command, plus a `model` and a `prompt`. Both are available to its steps as `$model` and `$prompt`. The prompt is filled in with the answers so far and environment variables.
+
+```toml
+[[agent_commands]]
+auth_required = true
+description_like = "Find files on this computer about a topic, and say where they are and what they're about."
+model = "claude-opus-5-5"
+prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
+steps = [
+    { ask = "What should I look for?", save_as = "topic" },
+    { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it.", say_if_no = "$goodbye" },
+    { run_agent = "$prompt", save_as = "report", status_as = "status" },
+    { say = "$report" },
+]
+```
+
+How a `run_agent` step runs:
+
+1. She hands the step's text to [commands/agents.py](commands/agents.py), which runs Claude Code headless in your home folder.
+2. The agent's report, a sentence or two to read aloud, goes under `save_as`.
+3. `status_as` gets `done`, `not done` or `failed`.
+4. She goes on with the next steps either way, so they can tell you how it went.
+
+Her microphone is muted while the agent works.
+
+**What the agent may do.** Your own Claude Code settings decide: the tools that your permission rules allow run, and anything else is denied. Nobody is there to approve a prompt, and nothing bypasses one (`--permission-mode dontAsk`). Reading and searching files needs no approval. To let her agents change things, add allow rules to your [Claude Code settings](https://code.claude.com/docs/en/settings#permission-settings), such as `"Bash(mkdir *)"`.
+
+**It can ask you things.** The agent may run `calypso-cli transcribe "question"` and `calypso-cli say "text"`, which nothing else allows it. This lets it ask you something in her voice, with her settings, and get your answer.
+
+If you've turned on Claude Code's sandbox, it may block the microphone or Jev for those commands. If so, add `calypso-cli` to `sandbox.excludedCommands`.
+
+You can also run agents.py yourself. It prints the report and exits like grep: 0 if the task is done, 1 if it isn't, and 2 if the agent failed.
+
+```bash
+uv run commands/agents.py --model claude-opus-5-5 --prompt "How many files are on my Desktop?"
+```
 
 ### Standalone speech and dictation
 
@@ -182,11 +259,13 @@ The assistant is in [main.py](main.py), built on Moonshine's `AgentFlow`. Her se
 - `converse` answers with one of the `trigger_ack` phrases. After each pause, `listen` sends Jev one request containing the latest fragment and the current turn's transcript. A `Choice` recognizes requests to restart the conversation or rephrase one answer. Separate yes/no judgments check completion, quitting, and the fit of each command on the opening turn.
 - From the second fragment, Jev also judges whether the latest words are intelligible on their own or together with the earlier words. A probability below 30% triggers `ask_again`. Each retry starts with an empty buffer and a fresh silence timer.
 - Each `ask` uses the same `listen` as the opening request, with a Jev judgment for dictation. The active Moonshine `Dialog` speaks every prompt and receives every reply using the same microphone and voice.
+- The authorization code and `continue_like` answers use the same `listen`, then one more yes/no judgment from Jev each: `AUTH_CODE` and `GOES_ON`.
+- `run` steps go through `program()`, which splits the line and fills in each argument, with no shell. `run_agent` steps go through `hand_over()`, which runs [commands/agents.py](commands/agents.py) and maps its exit status to `done`, `not done` or `failed`.
 - While the dialog waits for a fragment, `Patience` times the silence. Speaking, finishing the turn, or abandoning it clears its timer.
 - She listens with a `MicTranscriber` in `user_language`, and speaks with a `TextToSpeech` in `assistant_language`, with `assistant_voice`.
 - The `--config` trigger test builds its agent the same way, so she recognizes the trigger there exactly as she will when running.
 
-The timings and Jev's threshold are constants at the top of [main.py](main.py). The question that matches commands, and the 0.6 threshold, come from calypso-fmr, where they were tuned on labelled requests.
+The timings and Jev's thresholds are constants at the top of [main.py](main.py). The question that matches commands, and the 0.6 threshold, come from calypso-fmr, where they were tuned on labelled requests.
 
 ## Next steps
 

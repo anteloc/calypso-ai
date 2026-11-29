@@ -2,6 +2,8 @@
 
 import io
 import os
+import shlex
+import sys
 import unittest
 from contextlib import contextmanager, nullcontext, redirect_stdout
 from functools import partial
@@ -18,6 +20,14 @@ with patch.dict(os.environ, TYPESAFE_API_KEY="offline-test"):
     import main
     import cli
 import config
+
+# Run steps run with no shell. This one appends its arguments after the first,
+# a file, joined by |.
+RECORD = "import sys\nwith open(sys.argv[1], 'a') as out:\n    out.write('|'.join(sys.argv[2:]))\n"
+# A stand-in for commands/agents.py: reports its prompt, and exits with the
+# status the prompt ends with.
+AGENT = "import sys\nprompt = sys.argv[sys.argv.index('--prompt') + 1]\nprint(prompt)\nsys.exit(int(prompt[-1]))\n"
+SAYS_YES = ("sure", "Tango Delta 660")  # What the fake Jev takes for yes: to go on, or the code.
 
 
 class ConversationTests(unittest.TestCase):
@@ -37,7 +47,7 @@ class ConversationTests(unittest.TestCase):
         self.addCleanup(self.agent.cancel)
         self.enterContext(patch("main.CONFIG", config.DEFAULTS))
         self.enterContext(patch("main.threading.Timer", side_effect=self.timer))
-        self.command = {"description": "Test command", "steps": self.steps}
+        self.command = {"description_like": "Test command", "steps": self.steps}
         self.enterContext(patch("main.COMMANDS", [self.command]))
         self.jev = self.enterContext(patch.object(main.jev, "system_one", side_effect=self.score))
 
@@ -49,8 +59,9 @@ class ConversationTests(unittest.TestCase):
 
     def score(self, *, state, questions):
         self.command["steps"] = self.steps
-        latest = state["latest"]
+        latest = state.get("latest", state["said"])
         probabilities = {key: 0.0 for key in questions if key != "restart"}
+        probabilities["yes"] = float(state["said"] in SAYS_YES)
         probabilities["finished"] = float(not latest.endswith("...") and latest != "Search on the")
         probabilities["quits"] = float(latest == "forget it")
         if "command 0" in questions:
@@ -97,17 +108,19 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "")
 
     def test_consecutive_questions_and_ordered_scripts(self):
-        self.steps = [
-            {"ask": "Where?", "save_as": "destination"},
-            {"ask": "When for $destination?", "save_as": "dates"},
-            {"ask": "What activity?", "save_as": "activity"},
-            {"run": '''printf '%s' "$activity" > "$out"'''},
-            {"ask": "Anything else for $dates?", "save_as": "note"},
-            {"run": '''printf '|%s|%s' "$note" "$speech" >> "$out"'''},
-            {"say": "Saved $destination for $dates."},
-        ]
         with TemporaryDirectory() as directory:
             out = Path(directory) / "trip"
+            record = Path(directory) / "record.py"
+            record.write_text(RECORD)
+            self.steps = [
+                {"ask": "Where?", "save_as": "destination"},
+                {"ask": "When for $destination?", "save_as": "dates"},
+                {"ask": "What activity?", "save_as": "activity"},
+                {"run": f"{shlex.quote(str(record))} $out $activity"},
+                {"ask": "Anything else for $dates?", "save_as": "note"},
+                {"run": f"{shlex.quote(str(record))} $out '' $note $speech"},
+                {"say": "Saved $destination for $dates."},
+            ]
             self.enterContext(patch.dict(os.environ, out=str(out)))
             self.hear("Calypso", "save a trip", "Menorca")
             self.assertEqual(self.spoken[-1], "When for Menorca?")
@@ -249,7 +262,7 @@ class ConversationTests(unittest.TestCase):
     def test_no_match_and_script_failure(self):
         self.hear("Calypso", "unmatched request")
         self.assertEqual(self.spoken[-1], main.one_of("dont_know", "unmatched request"))
-        self.steps = [{"run": "exit 23"}, {"say": "Done"}]
+        self.steps = [{"run": f"{shlex.quote(sys.executable)} -c 'raise SystemExit(23)'"}, {"say": "Done"}]
         with self.assertLogs("calypso", level="ERROR") as logged:
             self.hear("Calypso", "try it")
         self.assertIn("run step 1", logged.output[0])
@@ -258,21 +271,68 @@ class ConversationTests(unittest.TestCase):
         self.assertNotIn("Done", self.spoken)
         self.assertFalse(self.agent.is_active)
 
+    def test_continue_goes_on_only_when_the_answer_means_yes(self):
+        self.steps = [
+            {"continue_like": "Shall I?", "save_as": "answer", "say_if_yes": "On it: $answer.", "say_if_no": "$goodbye"},
+            {"say": "Done"},
+        ]
+        self.hear("Calypso", "tidy up", "sure")
+        self.assertEqual(self.jev.call_args.kwargs["state"], {"asked": "Shall I?", "said": "sure"})
+        self.assertEqual(self.spoken[-2:], ["On it: sure.", "Done"])
+        self.hear("Calypso", "tidy up", "not now")
+        self.assertEqual(self.spoken[-1], main.one_of("goodbye"))
+        self.assertEqual(self.spoken.count("Done"), 1)
+        self.assertFalse(self.agent.is_active)
+
+    def test_auth_required_asks_for_the_code_before_any_step(self):
+        self.command["auth_required"] = True
+        self.steps = [{"say": "The secret"}]
+        self.hear("Calypso", "tell me", "Tango Delta 660")
+        self.assertIs(self.jev.call_args.kwargs["questions"]["yes"], main.AUTH_CODE)
+        self.assertEqual(self.spoken[-2:], [main.one_of("auth_code_request"), "The secret"])
+        self.hear("Calypso", "tell me", "Tango Tango")
+        self.assertEqual(self.spoken[-1], main.one_of("auth_code_rejected", "Tango Tango"))
+        self.assertEqual(self.spoken.count("The secret"), 1)
+        self.assertFalse(self.agent.is_active)
+
+    def test_agent_steps_save_the_report_and_status_and_go_on(self):
+        with TemporaryDirectory() as directory:
+            agent = Path(directory) / "agents.py"
+            agent.write_text(AGENT)
+            self.enterContext(patch("main.AGENTS", agent))
+            self.command |= {"model": "test-model", "prompt": "tidy $place with $model"}
+            self.steps = [
+                {"ask": "Where?", "save_as": "place"},
+                {"run_agent": "$prompt, exit $code", "save_as": "report", "status_as": "status"},
+                {"say": "$status: $report"},
+            ]
+            for code, status in (("0", "done"), ("1", "not done"), ("2", "failed")):
+                with self.subTest(status=status), patch.dict(os.environ, code=code):
+                    with self.assertLogs("calypso", "ERROR") if status == "failed" else nullcontext():
+                        self.hear("Calypso", "tidy up", "the desk")
+                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with test-model, exit {code}")
+            self.assertEqual(self.mic_muting, [True, False] * 3)
+
 
 class ConfigTests(unittest.TestCase):
+    def validate(self, commands=(), agent_commands=(), **settings):
+        config.validate_commands(
+            config.DEFAULTS | settings | {"commands": list(commands), "agent_commands": list(agent_commands)}
+        )
+
     def test_existing_config_gets_recovery_defaults_and_saves_custom_phrase_lists(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "calypso.toml"
             path.write_text('assistant_name = "Calypso"\n')
             with patch.object(config, "PATH", path):
                 settings = config.load()
-                self.assertIn("let me say that again", settings["restart_intent"])
+                self.assertIn("let me say that again", settings["restart_like"])
                 self.assertEqual(settings["ask_again"], ["I don't get it, could you say it again?"])
-                settings["restart_intent"] = ["from the top", "I'll reword it"]
+                settings["restart_like"] = ["from the top", "I'll reword it"]
                 settings["ask_again"] = ["One more time?", "I heard $speech. Say it again?"]
                 config.save(settings)
                 saved = config.load()
-                self.assertEqual(saved["restart_intent"], settings["restart_intent"])
+                self.assertEqual(saved["restart_like"], settings["restart_like"])
                 self.assertEqual(saved["ask_again"], settings["ask_again"])
                 with patch("config.random.choice", return_value=saved["ask_again"][1]):
                     self.assertEqual(config.one_of(saved, "ask_again", "noise"), "I heard noise. Say it again?")
@@ -281,11 +341,39 @@ class ConfigTests(unittest.TestCase):
         ask = {"ask": "Where?", "save_as": "place"}
         for steps in ([], [{"ask": "Where?"}], [ask, ask], [{"say": "$later"}],
                       [{"say": "Hello", "run": "true"}], [ask | {"save_as": "speech"}],
-                      [ask | {"save_as": "PATH"}]):
+                      [ask | {"save_as": "PATH"}], [ask | {"save_as": "goodbye"}],
+                      [{"continue_like": "Go on?"}], [{"continue_like": "Go on?", "save_as": "a", "say_if": "OK"}],
+                      [{"run": 'open "unbalanced'}]):
             with self.subTest(steps=steps), self.assertRaisesRegex(SystemExit, "command 1"):
-                config.validate_commands([{"description": "Trip", "steps": steps}])
+                self.validate([{"description_like": "Trip", "steps": steps}])
         with self.assertRaisesRegex(SystemExit, "move command-level ack and run into steps"):
-            config.validate_commands([{"description": "Trip", "run": "true", "ack": "OK"}])
+            self.validate([{"description": "Trip", "run": "true", "ack": "OK"}])
+        with self.assertRaisesRegex(SystemExit, "rename description to description_like"):
+            self.validate([{"description": "Trip", "steps": [{"say": "Hi"}]}])
+
+    def test_agent_commands_and_authorization(self):
+        steps = [
+            {"continue_like": "Use $model for $prompt?", "save_as": "go", "say_if_no": "$goodbye, $go"},
+            {"run_agent": "$prompt in $HOME", "save_as": "report", "status_as": "status"},
+            {"say": "$status: $report"},
+        ]
+        agent = {"description_like": "Tidy", "model": "m", "prompt": "Tidy $HOME", "steps": steps}
+        self.validate(agent_commands=[agent | {"auth_required": True}], auth_code_like="Tango six")
+        for where, commands, agents, error in (
+            ("command 1", [agent | {"steps": steps[1:2]}], [], "belong in \\[\\[agent_commands\\]\\]"),
+            ("agent command 1", [], [agent | {"model": " "}], "model and the prompt"),
+            ("agent command 1", [], [agent | {"auth_required": True}], "set auth_code_like"),
+            ("agent command 1", [], [agent | {"auth_required": "yes"}], "true or false"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(SystemExit, f"{where}.*{error}"):
+                self.validate(commands, agents)
+
+    def test_settings_from_before_the_rename_name_the_new_key(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "calypso.toml"
+            path.write_text('trigger = "Hey Calypso"\n')
+            with patch.object(config, "PATH", path), self.assertRaisesRegex(SystemExit, "rename trigger to trigger_like"):
+                config.load()
 
 
 if __name__ == "__main__":

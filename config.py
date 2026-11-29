@@ -1,11 +1,14 @@
 """calypso.toml: Calypso's settings and commands, and the --config mode that sets them up.
 
 In text settings, $user_name and $assistant_name stand for their values (see fill()).
+Keys ending in _like are matched by meaning, so anything that means the same counts;
+every other value is said, run or passed exactly as written.
 """
 
 import queue
 import random
 import re
+import shlex
 import tomllib
 from pathlib import Path
 from string import Template
@@ -30,9 +33,10 @@ DEFAULTS = {
     "assistant_name": "Calypso",
     "assistant_language": "en-gb",
     "assistant_voice": "kokoro_bf_isabella",
-    "trigger": "$assistant_name",
-    "quit_intent": ["nah, forget it", "leave it be", "better don't do anything"],
-    "restart_intent": ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"],
+    "trigger_like": "$assistant_name",
+    "quit_like": ["nah, forget it", "leave it be", "better don't do anything"],
+    "restart_like": ["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"],
+    "auth_code_like": "",
     "trigger_ack": ["Yes?"],
     "nudge": ["And...?"],
     "goodbye": ["Ok, call me if you need something else."],
@@ -41,6 +45,8 @@ DEFAULTS = {
     "ask_again": ["I don't get it, could you say it again?"],
     "restart_ack": ["Let's start the whole conversation over."],
     "rephrase_ack": ["Let's try just this question again."],
+    "auth_code_request": ["What's the authorization code?"],
+    "auth_code_rejected": ["Sorry, that's not the code."],
 }
 
 # Her phrases: each setting is a list, and she says one of them, picked at random.
@@ -53,12 +59,38 @@ PHRASES = {
     "ask_again": "What she says when the transcript is garbled and she needs you to repeat it:",
     "restart_ack": "What she says when restarting the whole conversation:",
     "rephrase_ack": "What she says when retrying just the current question:",
+    "auth_code_request": "What she asks when a command needs the authorization code:",
+    "auth_code_rejected": "What she says when the code doesn't match:",
 }
 
 # Her spoken replies and the user's examples of voice controls are lists.
-LISTS = (*PHRASES, "quit_intent", "restart_intent")
+LISTS = (*PHRASES, "quit_like", "restart_like")
 QUIT_QUESTION = "What you say to call a request off (examples, separated by |):"
 RESTART_QUESTION = "What you say to start over (examples, separated by |):"
+AUTH_CODE_QUESTION = (
+    "The authorization code for commands with auth_required; radio words work best, "
+    'such as "Tango Delta six six zero" (empty for none):'
+)
+
+# Keys from before they were renamed: the ones matched by meaning end in _like.
+RENAMED = {
+    "trigger": "trigger_like",
+    "quit_intent": "quit_like",
+    "restart_intent": "restart_like",
+    "description": "description_like",
+}
+
+# Each kind of step, named by its key: the keys it needs, then the keys it may add.
+STEPS = {
+    "ask": ({"save_as"}, set()),
+    "say": (set(), set()),
+    "run": (set(), set()),
+    "continue_like": ({"save_as"}, {"say_if_yes", "say_if_no"}),
+    "run_agent": ({"save_as"}, {"status_as"}),  # In [[agent_commands]] only.
+}
+# Names every step can use, so no answer can be saved under them. $goodbye
+# and the rest of her phrases say one of those phrases.
+RESERVED = {"speech", "user_name", "assistant_name", *PHRASES}
 
 TRIES = 3  # Times you say the trigger when testing it.
 TRY_FOR = 15  # Seconds she waits for each try.
@@ -67,50 +99,100 @@ TRIGGER_QUESTION = "What you say to wake her up ($assistant_name is her name):"
 
 def load():
     """calypso.toml's settings and commands, with defaults for missing settings."""
-    settings = DEFAULTS | tomllib.loads(PATH.read_text())
+    settings = tomllib.loads(PATH.read_text())
+    check_renamed(settings, PATH.name)
+    settings = DEFAULTS | settings
     for key in LISTS:
         if isinstance(settings[key], str):  # A single phrase is a list of one.
             settings[key] = [settings[key]]
-    validate_commands(settings.setdefault("commands", []))
+    settings.setdefault("commands", [])
+    settings.setdefault("agent_commands", [])
+    validate_commands(settings)
     return settings
 
 
-def validate_commands(commands):
-    """Check the step list before building Jev's command-matching questions."""
-    if not isinstance(commands, list):
-        raise SystemExit(f"{PATH.name}: define commands with [[commands]].")
-    for number, command in enumerate(commands, 1):
-        where = f"{PATH.name}: command {number}"
-        if not isinstance(command, dict):
-            raise SystemExit(f"{where}: expected a command table.")
-        if "ack" in command or "run" in command:
-            raise SystemExit(
-                f"{where}: move command-level ack and run into steps "
-                "as a say step (for a spoken ack) and a run step."
-            )
-        if not isinstance(command.get("description"), str) or not command["description"].strip():
-            raise SystemExit(f"{where}: provide a description for Jev to match.")
-        if not isinstance(command.get("steps"), list) or not command["steps"]:
-            raise SystemExit(f"{where}: provide a nonempty steps list.")
+def check_renamed(table, where):
+    """Stop at a key from before the rename, and name the new one."""
+    for old, new in RENAMED.items():
+        if old in table:
+            raise SystemExit(f"{where}: rename {old} to {new}: it is matched by meaning.")
 
-        names = {"speech", "user_name", "assistant_name"}
-        for index, step in enumerate(command["steps"], 1):
-            at = f"{where}, step {index}"
-            if not isinstance(step, dict) or step.keys() not in ({"ask", "save_as"}, {"say"}, {"run"}):
-                raise SystemExit(f"{at}: expected ask with save_as, say, or run.")
-            if any(not isinstance(value, str) or not value.strip() for value in step.values()):
-                raise SystemExit(f"{at}: step values must be nonempty text.")
-            if "run" in step:
-                continue  # Shell scripts have their own variables and quoting rules.
-            prompt = step["ask"] if "ask" in step else step["say"]
-            for name in Template(prompt).get_identifiers():
-                if name not in names:
-                    raise SystemExit(f"{at}: ${name} is unavailable here. Save it in an earlier ask.")
-            if "ask" in step:
-                name = step["save_as"]
+
+def validate_commands(settings):
+    """Check [[commands]] and [[agent_commands]] before building Jev's command-matching questions."""
+    for family, label in (("commands", "command"), ("agent_commands", "agent command")):
+        if not isinstance(settings[family], list):
+            raise SystemExit(f"{PATH.name}: define {family} with [[{family}]].")
+        for number, command in enumerate(settings[family], 1):
+            validate_command(command, settings, f"{PATH.name}: {label} {number}", agent=family == "agent_commands")
+
+
+def validate_command(command, settings, where, agent):
+    """Check one command and its steps; `agent` for one of the [[agent_commands]]."""
+    if not isinstance(command, dict):
+        raise SystemExit(f"{where}: expected a command table.")
+    if "ack" in command or "run" in command:
+        raise SystemExit(
+            f"{where}: move command-level ack and run into steps "
+            "as a say step (for a spoken ack) and a run step."
+        )
+    check_renamed(command, where)
+    if not is_text(command.get("description_like")):
+        raise SystemExit(f"{where}: provide a description_like for Jev to match.")
+    if not isinstance(command.get("auth_required", False), bool):
+        raise SystemExit(f"{where}: auth_required is true or false.")
+    if command.get("auth_required") and not settings["auth_code_like"].strip():
+        raise SystemExit(f"{where}: set auth_code_like, the code auth_required asks for.")
+    if agent and not (is_text(command.get("model")) and is_text(command.get("prompt"))):
+        raise SystemExit(f"{where}: provide the model and the prompt to hand to the agent.")
+    if not isinstance(command.get("steps"), list) or not command["steps"]:
+        raise SystemExit(f"{where}: provide a nonempty steps list.")
+
+    names = RESERVED | ({"model", "prompt"} if agent else set())
+    for index, step in enumerate(command["steps"], 1):
+        at = f"{where}, step {index}"
+        kinds = step.keys() & STEPS.keys() if isinstance(step, dict) else set()
+        if len(kinds) != 1:
+            raise SystemExit(f"{at}: expected one of these steps: {', '.join(STEPS)}.")
+        (kind,) = kinds
+        needed, optional = STEPS[kind]
+        if not {kind, *needed} <= step.keys() <= {kind, *needed, *optional}:
+            keys = " and ".join(sorted(needed)) or "nothing else"
+            extra = f", optionally {' and '.join(sorted(optional))}" if optional else ""
+            raise SystemExit(f"{at}: write {kind} with {keys}{extra}.")
+        if not all(is_text(value) for value in step.values()):
+            raise SystemExit(f"{at}: step values must be nonempty text.")
+        if kind == "run_agent" and not agent:
+            raise SystemExit(f"{at}: run_agent steps belong in [[agent_commands]], which set the model and prompt.")
+        if kind == "run":
+            try:
+                shlex.split(step["run"])
+            except ValueError as error:
+                raise SystemExit(f"{at}: can't split the run line into arguments: {error}.") from None
+        # run, run_agent and prompts can also use environment variables, so only
+        # what she says is checked for names.
+        if kind in ("ask", "say", "continue_like"):
+            check_names(step[kind], names, at)
+        for key in ("save_as", "status_as"):
+            if key in step:
+                name = step[key]
                 if not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in names:
-                    raise SystemExit(f"{at}: save_as needs an unused lowercase variable name, got {name!r}.")
-                names.add(name)
+                    raise SystemExit(f"{at}: {key} needs an unused lowercase variable name, got {name!r}.")
+                names = names | {name}
+        for key in ("say_if_yes", "say_if_no"):
+            if key in step:
+                check_names(step[key], names, at)
+
+
+def is_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def check_names(text, names, at):
+    """Check that every $name in spoken `text` is available."""
+    for name in Template(text).get_identifiers():
+        if name not in names:
+            raise SystemExit(f"{at}: ${name} is unavailable here. Save it in an earlier ask.")
 
 
 def save(settings):
@@ -122,11 +204,17 @@ def save(settings):
 
 
 def fill(text, settings, speech="", answers=None):
-    """Fill a spoken phrase once, including answers collected earlier in this command."""
-    return Template(text).safe_substitute(
-        answers or {}, user_name=settings["user_name"],
-        assistant_name=settings["assistant_name"], speech=speech,
-    )
+    """Fill a spoken phrase once, including answers collected earlier in this command.
+
+    $goodbye, and each of her other phrases, is one of those phrases, picked at
+    random and filled in. Everything is filled in one pass, so $$ stays a plain $.
+    """
+    names = {"user_name": settings["user_name"], "assistant_name": settings["assistant_name"], "speech": speech}
+    phrases = {
+        key: Template(random.choice(settings[key])).safe_substitute(names)
+        for key in Template(text).get_identifiers() if key in PHRASES
+    }
+    return Template(text).safe_substitute(phrases | (answers or {}) | names)
 
 
 def one_of(settings, key, speech=""):
@@ -154,9 +242,11 @@ def configure():
         settings["assistant_language"] = pick_language(
             "The language she speaks:", speaking, settings["assistant_language"]
         )
-        settings["trigger"] = ask(TRIGGER_QUESTION, settings["trigger"], required=True)
-        settings["quit_intent"] = ask_phrases(QUIT_QUESTION, settings["quit_intent"])
-        settings["restart_intent"] = ask_phrases(RESTART_QUESTION, settings["restart_intent"])
+        settings["trigger_like"] = ask(TRIGGER_QUESTION, settings["trigger_like"], required=True)
+        settings["quit_like"] = ask_phrases(QUIT_QUESTION, settings["quit_like"])
+        settings["restart_like"] = ask_phrases(RESTART_QUESTION, settings["restart_like"])
+        needs_code = any(command.get("auth_required") for command in settings["commands"] + settings["agent_commands"])
+        settings["auth_code_like"] = ask(AUTH_CODE_QUESTION, settings["auth_code_like"], required=needs_code)
         print(
             "\nHer phrases: give several by separating them with |, and she picks one at random.\n"
             "$user_name and $assistant_name stand for the names, anywhere in a phrase."
@@ -246,7 +336,7 @@ def check_trigger(settings):
             if next_step == "Keep it anyway":
                 return
             if next_step == "Change the trigger":
-                settings["trigger"] = ask(TRIGGER_QUESTION, settings["trigger"], required=True)
+                settings["trigger_like"] = ask(TRIGGER_QUESTION, settings["trigger_like"], required=True)
     finally:
         mic.close()
         voice.close()
@@ -254,7 +344,7 @@ def check_trigger(settings):
 
 def test_trigger(settings, mic, voice):
     """Have the user say the trigger TRIES times; return how many times she woke up."""
-    trigger = fill(settings["trigger"], settings)
+    trigger = fill(settings["trigger_like"], settings)
     tries = queue.Queue()  # (what she heard, whether she woke up)
     heard = []
 
