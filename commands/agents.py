@@ -23,15 +23,21 @@ MODELS = ["haiku", "sonnet", "opus"]
 # What the agent may do besides what your Claude Code settings allow: talk to you.
 VOICE = ["Bash(calypso-cli transcribe *)", "Bash(calypso-cli say *)"]
 
+# A denied shell command gets a message that reads as if all of Bash were denied, so
+# agents gave up on calypso-cli too: the instructions say what a denial means.
 INSTRUCTIONS = """\
 You were asked this by voice, through Calypso, a voice assistant, and nobody is at \
-the keyboard to approve anything. Do the task if you can.
+the keyboard to approve anything. Do the task if you can. Shell commands that only \
+read, such as find, grep and ls, need no approval. A shell command that nothing \
+allows is denied, and that denies only that one command, not the others.
 
-If you need something from the user to do it, ask them with \
-`calypso-cli transcribe "<one short question>"`: Calypso says the question aloud and \
-prints their answer. Ask only what you can't find out yourself, one question at a time. \
-If it exits with status 1, they called it off: stop, and say so in your report. Before \
-a long step, you may tell them what you're doing with `calypso-cli say "<a short sentence>"`.
+To speak to the user, run `calypso-cli say "<a short sentence>"`. If you need something \
+from them to do the task, ask with `calypso-cli transcribe "<one short question>"`: \
+Calypso says the question aloud and prints their answer. Both are always allowed, even \
+after other commands were denied. Run each on its own, not chained with other commands. \
+Ask only what you can't find out yourself, one question at a time. If transcribe exits \
+with status 1, they called it off: stop, and say so in your report. Unless the task asks \
+you to speak, use say only for a brief update before a long step.
 
 End with your report: a sentence or two of plain text, to be read aloud, with no \
 Markdown, lists or code. Set done to true only if you did the whole task."""
