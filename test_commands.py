@@ -13,7 +13,8 @@ COMMANDS = Path(__file__).with_name("commands")
 # A stand-in for Claude Code: records how it was called, and prints $CLAUDE_REPLY.
 CLAUDE = """#!{python}
 import json, os, sys
-call = {{"argv": sys.argv[1:], "path": os.environ["PATH"], "cwd": os.getcwd(), "prompt": sys.stdin.read()}}
+call = {{"argv": sys.argv[1:], "path": os.environ["PATH"], "cwd": os.getcwd(), "prompt": sys.stdin.read(),
+        "voice": os.environ.get("CALYPSO_VOICE")}}
 with open(os.environ["CLAUDE_CALL"], "w") as out:
     json.dump(call, out)
 print(os.environ["CLAUDE_REPLY"])
@@ -44,15 +45,16 @@ class AgentTests(unittest.TestCase):
         claude.write_text(CLAUDE.format(python=sys.executable))
         claude.chmod(0o755)
 
-    def agent(self, reply, path=None):
+    def agent(self, reply, path=None, voice=None):
         """Run agents.py with the stand-in claude replying `reply`; its exit status and stdout."""
-        env = os.environ | {
+        env = {key: value for key, value in os.environ.items() if key != "CALYPSO_VOICE"} | {
             "PATH": path if path is not None else f"{self.directory}{os.pathsep}{os.environ['PATH']}",
             "CLAUDE_CALL": str(self.directory / "call.json"),
             "CLAUDE_REPLY": reply if isinstance(reply, str) else json.dumps(reply),
         }
         result = subprocess.run(
-            [sys.executable, COMMANDS / "agents.py", "--model", "sonnet", "--prompt", "Tidy my desk"],
+            [sys.executable, COMMANDS / "agents.py", "--model", "sonnet", "--prompt", "Tidy my desk",
+             *(["--voice", voice] if voice else [])],
             capture_output=True, text=True, env=env,
         )
         return result.returncode, result.stdout.strip()
@@ -70,6 +72,10 @@ class AgentTests(unittest.TestCase):
     def test_runs_claude_with_your_settings_and_her_voice(self):
         self.agent({"structured_output": {"done": True, "report": "Done."}})
         call = json.loads((self.directory / "call.json").read_text())
+        self.assertIsNone(call["voice"])  # So calypso-cli speaks in hers.
+        self.agent({"structured_output": {"done": True, "report": "Done."}}, voice="kokoro_bm_lewis")
+        call = json.loads((self.directory / "call.json").read_text())
+        self.assertEqual(call["voice"], "kokoro_bm_lewis")
         argv = call["argv"]
         self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")

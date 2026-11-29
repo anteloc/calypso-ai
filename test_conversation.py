@@ -1,8 +1,10 @@
 """Drive the real Moonshine dialog with text, a manual clock and local Jev decisions."""
 
+import contextlib
 import io
 import os
 import shlex
+import subprocess
 import sys
 import unittest
 from contextlib import contextmanager, nullcontext, redirect_stdout
@@ -24,9 +26,12 @@ import config
 # Run steps run with no shell. This one appends its arguments after the first,
 # a file, joined by |.
 RECORD = "import sys\nwith open(sys.argv[1], 'a') as out:\n    out.write('|'.join(sys.argv[2:]))\n"
-# A stand-in for commands/agents.py: reports its prompt, and exits with the
-# status the prompt ends with.
-AGENT = "import sys\nprompt = sys.argv[sys.argv.index('--prompt') + 1]\nprint(prompt)\nsys.exit(int(prompt[-1]))\n"
+# A stand-in for commands/agents.py: reports its prompt and voice, and exits with
+# the status the prompt ends with.
+AGENT = (
+    "import sys\nargs = sys.argv\nprompt = args[args.index('--prompt') + 1]\n"
+    "print(prompt, 'in', args[args.index('--voice') + 1])\nsys.exit(int(prompt[-1]))\n"
+)
 SAYS_YES = ("sure", "Tango Delta 660")  # What the fake Jev takes for yes: to go on, or the code.
 
 
@@ -230,7 +235,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_standalone_dictation_finishes_after_restarts_and_a_garbled_pair(self):
         @contextmanager
-        def assistant(debug, monitor=None):
+        def assistant(debug, monitor=None, voice=None):
             dispatch = self.agent.handle_utterance
 
             def dictate(start):
@@ -311,7 +316,7 @@ class ConversationTests(unittest.TestCase):
             agent = Path(directory) / "agents.py"
             agent.write_text(AGENT)
             self.enterContext(patch("main.AGENTS", agent))
-            self.command |= {"model": "haiku", "prompt": "tidy $place with $model"}
+            self.command |= {"model": "haiku", "prompt": "tidy $place with $model", "agent_voice": "kokoro_bm_lewis"}
             self.steps = [
                 {"ask": "Where?", "save_as": "place"},
                 {"run_agent": "$prompt, exit $code", "save_as": "report", "status_as": "status"},
@@ -321,32 +326,51 @@ class ConversationTests(unittest.TestCase):
                 with self.subTest(status=status), patch.dict(os.environ, code=code):
                     with self.assertLogs("calypso", "ERROR") if status == "failed" else nullcontext():
                         self.hear("Calypso", "tidy up", "the desk")
-                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with haiku, exit {code}")
+                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with haiku, exit {code} in kokoro_bm_lewis")
             self.assertEqual(self.mic_muting, [True, False] * 3)
 
 
+# An agent command, as the config file writes it.
+AGENT_COMMAND = """
+[[agent_commands]]
+description_like = "Tidy my desk."
+model = "haiku"
+prompt = "Tidy up $place."
+steps = [{ ask = "Where?", save_as = "place" }, { run_agent = "$prompt", save_as = "report" }]
+"""
+
+
 class ConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
+        self.path = self.directory / "calypso.toml"
+        self.enterContext(patch.object(config, "PATH", self.path))
+
+    def load(self, text):
+        self.path.write_text(text)
+        return config.load()
+
     def validate(self, commands=(), agent_commands=(), **settings):
         config.validate_commands(
             {"assistant": config.DEFAULTS | settings, "commands": list(commands), "agent_commands": list(agent_commands)}
         )
 
-    def test_existing_config_gets_recovery_defaults_and_saves_custom_phrase_lists(self):
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "calypso.toml"
-            path.write_text('[assistant]\nassistant_name = "Calypso"\n')
-            with patch.object(config, "PATH", path):
-                settings = config.load()["assistant"]
-                self.assertIn("let me say that again", settings["restart_like"])
-                self.assertEqual(settings["ask_again_say"], ["I don't get it, could you say it again?"])
-                settings["restart_like"] = ["from the top", "I'll reword it"]
-                settings["ask_again_say"] = ["One more time?", "I heard $speech. Say it again?"]
-                config.save(settings)
-                saved = config.load()["assistant"]
-                self.assertEqual(saved["restart_like"], settings["restart_like"])
-                self.assertEqual(saved["ask_again_say"], settings["ask_again_say"])
-                with patch("config.random.choice", return_value=saved["ask_again_say"][1]):
-                    self.assertEqual(config.one_of(saved, "ask_again_say", "noise"), "I heard noise. Say it again?")
+    def test_missing_settings_get_defaults_and_one_phrase_is_a_list_of_one(self):
+        document = self.load('[assistant]\nask_again_say = "I heard $speech. Say it again?"\n' + AGENT_COMMAND)
+        settings = document["assistant"]
+        self.assertIn("let me say that again", settings["restart_like"])
+        self.assertEqual(settings["ask_again_say"], ["I heard $speech. Say it again?"])
+        self.assertEqual(config.one_of(settings, "ask_again_say", "noise"), "I heard noise. Say it again?")
+        self.assertEqual(document["commands"], [])
+        self.assertEqual(document["agent_commands"][0]["agent_voice"], "kokoro_bm_lewis")
+
+    def test_a_voice_sets_the_language_it_speaks(self):
+        for voice, language in (
+            ("kokoro_bf_isabella", "en-gb"), ("kokoro_bm_lewis", "en-gb"), ("kokoro_af_heart", "en-us"),
+            ("kokoro_em_alex", "es-es"), ("kokoro_xx_nobody", None),
+        ):
+            with self.subTest(voice=voice):
+                self.assertEqual(config.language_of(voice), language)
 
     def test_unknown_ambiguous_and_legacy_steps(self):
         ask = {"ask": "Where?", "save_as": "place"}
@@ -369,30 +393,83 @@ class ConfigTests(unittest.TestCase):
             {"say": "$status: $report"},
         ]
         agent = {"description_like": "Tidy", "model": "sonnet", "prompt": "Tidy $HOME", "steps": steps}
-        self.validate(agent_commands=[agent | {"auth_required": True}], auth_code_like="Tango six")
+        self.validate(agent_commands=[agent | {"auth_required": True, "agent_voice": "kokoro_am_adam"}], auth_code_like="Tango six")
         for where, commands, agents, error in (
-            ("command 1", [agent | {"steps": steps[1:2]}], [], "belong in \\[\\[agent_commands\\]\\]"),
+            ("command 1", [agent | {"steps": steps[1:2]}], [], "unknown key model"),
+            ("command 1", [{"description_like": "Tidy", "steps": steps[1:2]}], [], "belong in \\[\\[agent_commands\\]\\]"),
             ("agent command 1", [], [agent | {"model": "claude-opus-5-5"}], "set model to haiku, sonnet or opus"),
             ("agent command 1", [], [agent | {"prompt": " "}], "provide the prompt"),
+            ("agent command 1", [], [agent | {"agent_voice": "piper_en_GB-alan-low"}], "agent_voice is one of Moonshine's kokoro voices"),
             ("agent command 1", [], [agent | {"auth_required": True}], "set auth_code_like"),
             ("agent command 1", [], [agent | {"auth_required": "yes"}], "true or false"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(SystemExit, f"{where}.*{error}"):
                 self.validate(commands, agents)
 
-    def test_settings_from_before_name_where_they_go_now(self):
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "calypso.toml"
-            for text, error in (
-                ('user_name = "Carlos"\n', "move user_name under \\[assistant\\]"),
-                ('[assistant]\ntrigger_like = "Hey Calypso"\n', "rename trigger_like to wakeup_like"),
-                ('[assistant]\ntrigger_ack = ["Yes?"]\n', "rename trigger_ack to wakeup_ack_say"),
-                ('[assistant]\nnudge = ["And...?"]\n', "rename nudge to nudge_say"),
-            ):
-                path.write_text(text)
-                with self.subTest(text=text), patch.object(config, "PATH", path):
-                    with self.assertRaisesRegex(SystemExit, error):
-                        config.load()
+    def test_unknown_and_outdated_keys_say_what_to_do(self):
+        for text, error in (
+            ('user_name = "Carlos"\n', "move user_name under \\[assistant\\]"),
+            ('[assistant]\ntrigger_like = "Hey Calypso"\n', "rename trigger_like to wakeup_like"),
+            ('[assistant]\ntrigger_ack = ["Yes?"]\n', "rename trigger_ack to wakeup_ack_say"),
+            ('[assistant]\nnudge = ["And...?"]\n', "rename nudge to nudge_say"),
+            ('[assistant]\nassistant_language = "en-gb"\n', "\\[assistant\\]: unknown key assistant_language"),
+            ('[assistant]\nassistant_voice = "piper_en_GB-alan-low"\n', "assistant_voice is one of Moonshine's kokoro voices"),
+            ('[assistant]\nnudge_say = []\n', "nudge_say need at least one phrase"),
+            ("[[comands]]\n", "calypso.toml: unknown key comands"),
+            ('[[commands]]\ndescription_like = "x"\nauth_requred = true\nsteps = [{ say = "Hi" }]\n', "command 1: unknown key auth_requred"),
+            (AGENT_COMMAND + 'agent_voice = "kokoro_xx_nobody"\n', "agent command 1: agent_voice is one of"),
+            ("[assistant\n", "calypso.toml: Expected ']'"),
+        ):
+            with self.subTest(text=text), self.assertRaisesRegex(SystemExit, error):
+                self.load(text)
+
+    def test_doctor_finds_what_would_go_wrong_only_once_she_runs(self):
+        self.path.write_text("""
+[assistant]
+user_language = "es"
+
+[[commands]]
+description_like = "Search the web."
+steps = [{ ask = "What?", save_as = "query" }, { run = "commands/web_serch.py $qeury" }, { run = "commands/web_search.py $query" }]
+""" + AGENT_COMMAND.replace("$place.", "$where."))
+        # No claude on an empty PATH, and no key for Jev.
+        with patch.dict(os.environ, PATH=str(self.directory)), redirect_stdout(io.StringIO()) as output:
+            del os.environ["TYPESAFE_API_KEY"]
+            self.assertEqual(config.doctor(), 1)
+        self.assertEqual(output.getvalue().splitlines(), [
+            "calypso.toml: TYPESAFE_API_KEY isn't set, and Jev needs it to judge what you say.",
+            "calypso.toml: [assistant] user_language is es, and she works well only in English so far.",
+            "calypso.toml: [assistant] assistant_voice speaks en-gb, and you speak es (user_language).",
+            "calypso.toml: agent command 1: agent_voice speaks en-gb, and you speak es (user_language).",
+            "calypso.toml: agent commands need Claude Code, and there's no claude command.",
+            "calypso.toml: command 1, step 2: there's no program commands/web_serch.py.",
+            "calypso.toml: command 1, step 2: nothing fills in $qeury. No step saves it, and it isn't an environment variable here.",
+            "calypso.toml: agent command 1: prompt: nothing fills in $where. No step saves it, and it isn't an environment variable here.",
+        ])
+        self.path.write_text(AGENT_COMMAND)
+        with patch.dict(os.environ, TYPESAFE_API_KEY="set"), patch("config.shutil.which", return_value="/bin/claude"):
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(config.doctor(), 0)
+        self.assertEqual(output.getvalue(), "calypso.toml: no issues found.\n")
+
+    def test_config_flag_names_the_file_for_her_and_the_programs_she_runs(self):
+        work = self.directory / "work.toml"
+        work.write_text('[[commands]]\ndescription_like = "Nothing."\nsteps = [{ run = "nothing-here.py" }]\n')
+        result = subprocess.run(
+            [sys.executable, "cli.py", "--config", work, "doctor"],
+            cwd=Path(__file__).parent, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("work.toml: command 1, step 1: there's no program nothing-here.py.", result.stdout)
+        # A relative path, made absolute: agents run in another folder.
+        self.enterContext(contextlib.chdir(self.directory))
+        with (
+            patch.object(sys, "argv", ["calypso-cli", "--config", "work.toml", "doctor"]),
+            patch.dict(os.environ), patch.object(config, "doctor", return_value=0), self.assertRaises(SystemExit),
+        ):
+            cli.main()
+            self.assertEqual(os.environ["CALYPSO_CONFIG"], str(work.resolve()))
+        self.assertEqual(config.PATH, work.resolve())
 
 
 if __name__ == "__main__":

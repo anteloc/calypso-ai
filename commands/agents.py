@@ -3,7 +3,8 @@
 The agent is Claude Code, run headless (claude -p) in your home folder, with your own
 Claude Code settings: the tools they allow run, and anything else is denied, as nobody
 is there to approve it (--permission-mode dontAsk). The only thing it may do besides
-is talk to you in Calypso's voice, with calypso-cli transcribe and calypso-cli say.
+is talk to you, with calypso-cli transcribe and calypso-cli say: in --voice, or else
+in Calypso's.
 
 It prints the agent's report, a sentence or two to read aloud, and exits like grep:
 0 if the task is done, 1 if it isn't (the report says why), 2 if the agent failed.
@@ -46,8 +47,9 @@ REPORT = {
 }
 
 
-def run_claude(model, prompt, timeout):
-    """Have Claude Code do `prompt`. Returns whether it's done, and its report.
+def run_claude(model, prompt, voice, timeout):
+    """Have Claude Code do `prompt`, talking to you in `voice` (Calypso's if None).
+    Returns whether it's done, and its report.
 
     Raises RuntimeError, saying why, if the agent couldn't run or report.
     """
@@ -57,11 +59,13 @@ def run_claude(model, prompt, timeout):
         "--append-system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(REPORT),
     ]
     # calypso-cli is installed next to the Python running this, whoever started it.
-    path = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
+    env = os.environ | {"PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])}
+    if voice:
+        env["CALYPSO_VOICE"] = voice  # What calypso-cli speaks in.
     try:
         result = subprocess.run(
             command, input=prompt, capture_output=True, text=True,
-            cwd=Path.home(), env=os.environ | {"PATH": path}, timeout=timeout,
+            cwd=Path.home(), env=env, timeout=timeout,
         )
     except FileNotFoundError:
         raise RuntimeError("Claude Code isn't installed: there's no claude command.") from None
@@ -84,10 +88,11 @@ def main():
         "--model", required=True, choices=MODELS, help="the Claude model: the latest haiku, sonnet or opus"
     )
     parser.add_argument("--prompt", required=True, help="the task, in your own words")
+    parser.add_argument("--voice", help="the kokoro voice it asks you things in (default: Calypso's)")
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait for the agent (default: 600)")
     args = parser.parse_args()
     try:
-        done, report = run_claude(args.model, args.prompt, args.timeout)
+        done, report = run_claude(args.model, args.prompt, args.voice, args.timeout)
     except RuntimeError as error:
         print(error)
         sys.exit(2)

@@ -1,6 +1,5 @@
-# Calypso configuration, read from calypso.toml next to main.py.
-# `uv run calypso-cli config` (or `uv run main.py --config`) walks you through the settings
-# in [assistant] below, and tests the wake-up phrase.
+# Calypso configuration: calypso.toml, next to main.py, unless `calypso-cli --config FILE`
+# names another. Check it with `uv run calypso-cli doctor` after changing it.
 #
 # Keys ending in _like are matched by meaning, so anything that means the same counts.
 # Keys ending in _say are what she says. Every other value is said, run or passed
@@ -9,10 +8,13 @@
 # Settings. In text, $user_name and $assistant_name stand for their values, anywhere:
 # "So, $user_name, what else?" (write ${user_name} when letters follow right after).
 #   user_name           your name; "" for none
-#   user_language       the language you speak, which she listens in: "en", "es", "de", ...
+#   user_language       the language you speak, which she listens in. She works well only
+#                       in English ("en") so far: another language also means rewriting
+#                       the _like and _say settings, descriptions and prompts
 #   assistant_name      her name
-#   assistant_language  the language she speaks: "en-gb", "en-us", "es-es", ...
-#   assistant_voice     her voice: one of the kokoro_ voices for assistant_language
+#   assistant_voice     her voice: one of Moonshine's kokoro voices, which also sets the
+#                       language she speaks: kokoro_b... British English, kokoro_a...
+#                       American English
 #   wakeup_like         what you say to wake her up
 #   quit_like           examples of what you say to call a request off, in your language
 #   restart_like        examples of restarting the conversation or rephrasing one answer
@@ -38,7 +40,6 @@
 user_name = "Carlos"
 user_language = "en"
 assistant_name = "Calypso"
-assistant_language = "en-gb"
 assistant_voice = "kokoro_bf_isabella"
 wakeup_like = "$assistant_name"
 quit_like = ["nah, forget it", "leave it be", "better don't do anything"]
@@ -131,6 +132,8 @@ steps = [
 #                   $model in the steps
 #   prompt          the task; $prompt in the steps, with the answers so far and
 #                   environment variables ($HOME) filled in
+#   agent_voice     the kokoro voice it asks you things in, so you can tell it from her;
+#                   kokoro_bm_lewis unless set
 #   run_agent       hand this text to the agent, usually "$prompt". Its report is saved
 #                   under save_as, and, with status_as, "done", "not done" or "failed".
 #                   She goes on with the next steps either way.
@@ -139,7 +142,8 @@ steps = [
 auth_required = true  # She reads your files, so she asks for the code first.
 description_like = "Find files on this computer about a topic, and say where they are and what they're about."
 model = "haiku"
-prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
+agent_voice = "kokoro_bm_lewis"
+prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are, speaking out loud every time you find a match."
 steps = [
     { ask = "What should I look for?", save_as = "topic" },
     { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it. This can take a minute.", say_if_no = "$goodbye_say" },

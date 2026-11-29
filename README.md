@@ -11,12 +11,12 @@ Speech recognition and her voice run on your machine. Once she is awake, Jev jud
 ```bash
 export TYPESAFE_API_KEY=...   # from https://console.typesafe.ai/keys
 uv sync
-uv run calypso-cli assistant  # or: uv run main.py
+uv run calypso-cli assistant
 ```
 
 The first run downloads about 550 MB of speech models; after that, speech works offline. On macOS, allow your terminal to use the microphone when asked.
 
-To see what she makes of what you say, run `uv run calypso-cli --debug assistant` (or `uv run main.py --debug`). She then plays a "got it" tone whenever she has understood you, and a "didn't get that" tone when she hasn't. The log shows Jev’s completion and cancellation scores, plus the best matching description for an opening request.
+To see what she makes of what you say, run `uv run calypso-cli --debug assistant`. She then plays a "got it" tone whenever she has understood you, and a "didn't get that" tone when she hasn't. The log shows Jev’s completion and cancellation scores, plus the best matching description for an opening request.
 
 Her commands are Python scripts in [commands/](commands/), and most of them work on macOS, Linux and Windows. Spotify (through the `spotify_cli` inside Spotify.app) and Reminders are macOS-only so far. On Linux, the clipboard needs `xclip`, `xsel` or `wl-clipboard`. If macOS asks for access on first use, screenshot capture and Reminders automation have separate controls in System Settings → Privacy & Security. [Screen recording permissions](https://support.apple.com/guide/mac-help/mchld6aa7d23/mac) · [Automation permissions](https://support.apple.com/guide/mac-help/mchl108e1718/mac)
 
@@ -45,11 +45,30 @@ The assistant uses a single full-screen widget in an interactive Unicode termina
 
 ## Set her up
 
+Her settings are under `[assistant]` in [calypso.toml](calypso.toml): edit them there. The comments at the top of the file say what each one is. After a change, check the file:
+
 ```bash
-uv run calypso-cli config  # or: uv run main.py --config
+uv run calypso-cli doctor
 ```
 
-It walks you through her settings, which it saves under `[assistant]` in [calypso.toml](calypso.toml). Press Enter to keep a value, or Ctrl+C to quit without saving.
+The doctor stops at the first error, just as she does when she starts. Then it looks for what would only go wrong once she runs:
+
+- a `run` program that isn't there
+- a `$name` that nothing fills in
+- a voice in another language than yours
+- no `claude` command for agent commands
+- no `TYPESAFE_API_KEY`
+
+It exits 0 if it finds nothing.
+
+To keep another setup, put it in another file and pass it to any subcommand with `--config`. The programs she runs, including `calypso-cli say` and her agents, then use the same file.
+
+```bash
+uv run calypso-cli --config work.toml doctor
+uv run calypso-cli --config work.toml assistant
+```
+
+She works well only in English so far. Another language means more than changing `user_language` and her voice: the `_like` examples, her `_say` phrases, and your command descriptions and prompts need rewriting too.
 
 **Exact, or by meaning.** Keys ending in `_like` are matched by meaning, so anything you say that means the same counts. Jev matches most of them, and Moonshine matches the wake-up phrase. Keys ending in `_say` are what she says. Every other value is said, run or passed exactly as written.
 
@@ -58,8 +77,7 @@ It walks you through her settings, which it saves under `[assistant]` in [calyps
 | `user_name` | Your name, optional | none |
 | `user_language` | The language you speak, which she listens in | `en` |
 | `assistant_name` | Her name | `Calypso` |
-| `assistant_language` | The language she speaks | `en-gb` |
-| `assistant_voice` | Her voice: you hear each kokoro voice for her language, saying her answers, and pick one | `kokoro_bf_isabella` |
+| `assistant_voice` | Her voice, one of Moonshine's kokoro voices. It also sets the language she speaks: `kokoro_b…` voices speak British English, `kokoro_a…` American English; `f` is female, `m` male | `kokoro_bf_isabella` |
 | `wakeup_like` | What you say to wake her up, such as "Wake up $assistant_name" | `$assistant_name` |
 | `quit_like` | Examples of what you say to call a request off, in your language. Jev recognizes anything that means the same | `["nah, forget it", "leave it be", "better don't do anything"]` |
 | `restart_like` | Examples in your language for restarting the whole conversation or rephrasing the current answer. Jev recognizes similar requests and chooses the scope from your words. | `["start over", "let's begin from the beginning", "let me say that again", "let me rephrase that"]` |
@@ -79,7 +97,7 @@ Give her several phrases for a response and she picks one at random. In spoken t
 
 In `nudge_say`, `goodbye_say`, `quit_ack_say`, `dont_know_say`, `auth_code_rejected_say`, and the recovery phrases, `$speech` holds what you have said on the current turn. In `wakeup_ack_say` it is empty.
 
-Last, it tests the wake-up phrase: you say it 3 times, and for each try you see what she heard and whether she woke up. If she missed any, test it again or pick another phrase. Uncommon names are often misheard, and a wake-up phrase she doesn't recognize leaves her deaf to you.
+Uncommon names are often misheard, and a wake-up phrase she doesn't recognize leaves her deaf to you. While she waits for it, the voice monitor shows what she hears in grey, so you can see whether she gets it.
 
 ## Talk to her
 
@@ -196,13 +214,14 @@ To support another platform, add an executable with the same name, such as `comm
 
 ### Hand it to an agent
 
-An `[[agent_commands]]` entry hands a task to an AI agent, [Claude Code](https://claude.com/claude-code). It has a `description_like` and `steps`, like a command, plus a `model` and a `prompt`. The model is `haiku`, `sonnet` or `opus`, and Claude Code runs the latest of each. Both are available to its steps as `$model` and `$prompt`. The prompt is filled in with the answers so far and environment variables.
+An `[[agent_commands]]` entry hands a task to an AI agent, [Claude Code](https://claude.com/claude-code). It has a `description_like` and `steps`, like a command, plus a `model` and a `prompt`. The model is `haiku`, `sonnet` or `opus`, and Claude Code runs the latest of each. Both are available to its steps as `$model` and `$prompt`. An optional `agent_voice`, `kokoro_bm_lewis` unless you set another, is the voice the agent asks you things in. The prompt is filled in with the answers so far and environment variables.
 
 ```toml
 [[agent_commands]]
 auth_required = true
 description_like = "Find files on this computer about a topic, and say where they are and what they're about."
 model = "haiku"
+agent_voice = "kokoro_bm_lewis"
 prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
 steps = [
     { ask = "What should I look for?", save_as = "topic" },
@@ -223,11 +242,11 @@ Her microphone is muted while the agent works.
 
 **What the agent may do.** Your own Claude Code settings decide: the tools that your permission rules allow run, and anything else is denied. Nobody is there to approve a prompt, and nothing bypasses one (`--permission-mode dontAsk`). Reading and searching files needs no approval. To let her agents change things, add allow rules to your [Claude Code settings](https://code.claude.com/docs/en/settings#permission-settings), such as `"Bash(mkdir *)"`.
 
-**It can ask you things.** The agent may run `calypso-cli transcribe "question"` and `calypso-cli say "text"`, which nothing else allows it. This lets it ask you something in her voice, with her settings, and get your answer.
+**It can ask you things.** The agent may run `calypso-cli transcribe "question"` and `calypso-cli say "text"`, which nothing else allows it. This lets it ask you something, with her settings, and get your answer. It speaks in `agent_voice`, so you can tell it from her.
 
 If you've turned on Claude Code's sandbox, it may block the microphone or Jev for those commands. If so, add `calypso-cli` to `sandbox.excludedCommands`.
 
-You can also run agents.py yourself. It prints the report and exits like grep: 0 if the task is done, 1 if it isn't, and 2 if the agent failed.
+You can also run agents.py yourself. It prints the report and exits like grep: 0 if the task is done, 1 if it isn't, and 2 if the agent failed. Without `--voice`, the agent speaks in her voice.
 
 ```bash
 uv run commands/agents.py --model haiku --prompt "How many files are on my Desktop?"
@@ -235,7 +254,7 @@ uv run commands/agents.py --model haiku --prompt "How many files are on my Deskt
 
 ### Standalone speech and dictation
 
-`uv sync` installs `calypso-cli`, so commands can talk to you and listen to you, with her settings from [calypso.toml](calypso.toml):
+`uv sync` installs `calypso-cli`, so commands can talk to you and listen to you, with her settings from her config file:
 
 ```bash
 calypso-cli say "Hello world"                            # say a text with her voice
@@ -253,7 +272,7 @@ Outside Calypso, run it with `uv run calypso-cli ...`. Add `--debug` (`calypso-c
 
 ## How it works
 
-The assistant is in [main.py](main.py), built on Moonshine's `AgentFlow`. Her settings, and the `--config` mode, are in [config.py](config.py).
+The assistant is in [main.py](main.py), built on Moonshine's `AgentFlow`, and its command line in [cli.py](cli.py). Loading and checking her config file, and the doctor, are in [config.py](config.py).
 
 - `listen_for(WAKEUP, converse)` starts the `converse` flow when her wake-up phrase is heard. Like Moonshine's other phrase matching, this goes by meaning, so it needn't be word for word.
 - `converse` answers with one of the `wakeup_ack_say` phrases. After each pause, `listen` sends Jev one request containing the latest fragment and the current turn's transcript. A `Choice` recognizes requests to restart the conversation or rephrase one answer. Separate yes/no judgments check completion, quitting, and the fit of each command on the opening turn.
@@ -262,8 +281,7 @@ The assistant is in [main.py](main.py), built on Moonshine's `AgentFlow`. Her se
 - The authorization code and `continue_like` answers use the same `listen`, then one more yes/no judgment from Jev each: `AUTH_CODE` and `GOES_ON`.
 - `run` steps go through `program()`, which splits the line and fills in each argument, with no shell. `run_agent` steps go through `hand_over()`, which runs [commands/agents.py](commands/agents.py) and maps its exit status to `done`, `not done` or `failed`.
 - While the dialog waits for a fragment, `Patience` times the silence. Speaking, finishing the turn, or abandoning it clears its timer.
-- She listens with a `MicTranscriber` in `user_language`, and speaks with a `TextToSpeech` in `assistant_language`, with `assistant_voice`.
-- The `--config` wake-up test builds its agent the same way, so she recognizes the phrase there exactly as she will when running.
+- She listens with a `MicTranscriber` in `user_language`, and speaks with a `TextToSpeech` with `assistant_voice`. `config.language_of()` finds the language that voice speaks in Moonshine's voice catalog.
 
 The timings and Jev's thresholds are constants at the top of [main.py](main.py). The question that matches commands, and the 0.6 threshold, come from calypso-fmr, where they were tuned on labelled requests.
 

@@ -203,15 +203,15 @@ def main():
     print('Say "end voice chat" or press Ctrl+C to stop.', flush=True)
     # Keep one display across recording, the agent request, and playback. Import
     # the voice stack only for a conversation so listing agents needs no Jev key.
-    import cli
+    import main as calypso
     from visualizer import voice_monitor
 
     try:
-        cli.calypso.setup(False)
-        with voice_monitor(cli.calypso.NAME, not args.no_visualizer) as monitor:
+        calypso.setup(False)
+        with voice_monitor(calypso.NAME, not args.no_visualizer) as monitor:
             return converse(label, ask, args.model, monitor)
     finally:
-        cli.calypso.jev.close()
+        calypso.jev.close()
 
 
 def converse(label, ask, model, monitor):

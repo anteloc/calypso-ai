@@ -1,13 +1,15 @@
-"""calypso-cli: Calypso, and her voice and ears for the commands in calypso.toml.
+"""calypso-cli: Calypso, and her voice and ears for the commands in her config file.
 
-    calypso-cli assistant          # run Calypso, as `uv run main.py` does
-    calypso-cli config             # set her up, as `uv run main.py --config` does
+    calypso-cli assistant          # run Calypso
+    calypso-cli doctor             # check her config file
     calypso-cli say "Hello world"
     calypso-cli transcribe "What should I write down?" >> ~/notes.txt
+    calypso-cli --config work.toml assistant   # with another config file
 
 `say` speaks with her voice. `transcribe` listens, with no wake-up phrase, until
 you've finished your sentence, judged just as Calypso judges it, then prints
-it. All of them use the settings in calypso.toml.
+it. All of them use the settings in her config file, calypso.toml unless
+--config names another.
 """
 
 import argparse
@@ -16,23 +18,30 @@ import os
 import sys
 import threading
 from functools import partial
+from pathlib import Path
 
 from moonshine_voice import DialogRestart
 
 import config
-import main as calypso
 from visualizer import activity, voice_monitor
+
+# main.py loads the config file when first imported, so this module imports it
+# only where it's needed: once --config is known.
 
 START = "calypso-cli transcribe"  # Fed to the agent to start listening at once.
 
 # When Calypso runs a command, what the user asked her for: it fills in $speech
 # in what calypso-cli says, even inside single quotes.
 SPEECH = os.environ.get("speech", "")
+# When an agent asks you things, the voice it speaks in (commands/agents.py --voice).
+VOICE = os.environ.get("CALYPSO_VOICE")
 
 
 def say(text, monitor=None):
     """Say `text` with her voice, $user_name, $assistant_name and $speech filled in."""
-    with calypso.configured_voice(monitor) as voice:
+    import main as calypso
+
+    with calypso.configured_voice(monitor, VOICE) as voice:
         voice.load()
         voice.say(config.fill(text, calypso.SETTINGS, SPEECH))
         voice.wait()
@@ -43,6 +52,8 @@ def transcribe(prompt, debug, monitor=None):
 
     Returns the sentence, or None if they called it off or went quiet.
     """
+    import main as calypso
+
     prompt = config.fill(prompt, calypso.SETTINGS, SPEECH)
     heard = []
     done = threading.Event()
@@ -60,7 +71,7 @@ def transcribe(prompt, debug, monitor=None):
         finally:  # Also when Patience gives up and ends the flow.
             done.set()
 
-    with calypso.assistant(debug, monitor) as (agent, patience, _mute):
+    with calypso.assistant(debug, monitor, VOICE) as (agent, patience, _mute):
         agent.listen_for(START, partial(take_down, patience=patience))
         agent.load()
         # The mic opens first, so it's ready the moment she's said the prompt
@@ -76,7 +87,13 @@ def transcribe(prompt, debug, monitor=None):
 def main():
     parser = argparse.ArgumentParser(
         prog="calypso-cli",
-        description="Calypso, and her voice and ears for the commands in calypso.toml.",
+        description="Calypso, and her voice and ears for the commands in her config file.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="FILE",
+        help=f"her config file (default: {config.PATH})",
     )
     parser.add_argument(
         "--debug",
@@ -89,7 +106,7 @@ def main():
     )
     assistant.add_argument("--no-visualizer", action="store_true", help="use the plain conversation log")
     subcommands.add_parser(
-        "config", help="set her up in calypso.toml: names, languages, voice and wake-up phrase, tested live"
+        "doctor", help="check her config file, also for what would go wrong only once she runs"
     )
     saying = subcommands.add_parser("say", help="say a text with her voice")
     saying.add_argument("text", nargs="?", help="what to say; read from stdin if left out")
@@ -101,10 +118,16 @@ def main():
         command.add_argument("--visualizer", action="store_true", help="show voice waveforms on the terminal")
     args = parser.parse_args()
 
+    if args.config:
+        # The programs she runs inherit CALYPSO_CONFIG, so calypso-cli in them uses the same file.
+        config.PATH = args.config.resolve()
+        os.environ["CALYPSO_CONFIG"] = str(config.PATH)
+    if args.subcommand == "doctor":
+        sys.exit(config.doctor())  # Needs no Jev: it says whether Jev's key is set.
+
+    import main as calypso
+
     try:
-        if args.subcommand == "config":
-            config.configure()  # No setup(): it can fix the settings setup() rejects.
-            return
         if args.subcommand == "assistant":
             calypso.run_assistant(args.debug, not args.no_visualizer)
             return

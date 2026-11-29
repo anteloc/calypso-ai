@@ -12,13 +12,10 @@ also judges whether what you've said so far is finished, and whether you'd
 rather call it off ("nah, forget it"). If you go quiet mid-sentence she asks
 "And...?", and a little later she lets it go.
 
-Run with `uv run main.py`, with TYPESAFE_API_KEY set for Jev. The first run
-downloads the speech models. Add --debug to hear a tone whenever she has
-understood you (or hasn't), and to see Jev's judgments. Run with --config to
-set her up: her name, languages, voice and wake-up phrase.
+Run her with `uv run calypso-cli assistant` (cli.py), with TYPESAFE_API_KEY set
+for Jev. Importing this module loads the config file (config.PATH).
 """
 
-import argparse
 import contextlib
 import logging
 import os
@@ -390,7 +387,9 @@ def converse(d, patience, mute):
         elif "run_agent" in step:
             prompt = config.fill(step["run_agent"], SETTINGS, speech, os.environ | answers)
             with muted(mute):  # Also while the agent asks you things with calypso-cli.
-                report, status = hand_over(command["model"], prompt, environment(speech, answers), patience.monitor)
+                report, status = hand_over(
+                    command["model"], prompt, command["agent_voice"], environment(speech, answers), patience.monitor
+                )
             answers[step["save_as"]] = report
             if "status_as" in step:
                 answers[step["status_as"]] = status
@@ -437,14 +436,15 @@ def program(line, names):
     return args
 
 
-def hand_over(model, prompt, env, monitor):
+def hand_over(model, prompt, voice, env, monitor):
     """Hand `prompt` to an agent with commands/agents.py, which exits like grep.
 
-    Returns the agent's report, and "done", "not done" or "failed".
+    The agent asks you things in `voice`. Returns its report, and "done", "not
+    done" or "failed".
     """
     with command_output(monitor) as streams:
         result = subprocess.run(
-            [sys.executable, AGENTS, "--model", model, "--prompt", prompt],
+            [sys.executable, AGENTS, "--model", model, "--prompt", prompt, "--voice", voice],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=streams.get("stderr"), text=True, env=env,
         )
     report = result.stdout.strip()
@@ -470,14 +470,7 @@ def command_output(monitor):
 
 
 def setup(debug):
-    """Check the settings in calypso.toml, and show debug output if asked to."""
-    if not SETTINGS["assistant_voice"].startswith("kokoro_"):
-        raise SystemExit(
-            "calypso.toml [assistant]: assistant_voice must be a kokoro_ voice "
-            "(pick one with `calypso-cli config` or `main.py --config`)."
-        )
-    if empty := [key for key in config.LISTS if not SETTINGS[key]]:
-        raise SystemExit(f"calypso.toml [assistant]: {', '.join(empty)} need at least one phrase.")
+    """Show debug output if asked to. config.load() has already checked the settings."""
     logging.basicConfig(format="%(message)s")
     log.setLevel(logging.DEBUG if debug else logging.INFO)
 
@@ -493,15 +486,15 @@ class CalypsoAgent(AgentFlow):
 
 
 @contextlib.contextmanager
-def assistant(debug=False, monitor=None):
-    """Her voice, her ears and an agent using them, all closed afterwards.
+def assistant(debug=False, monitor=None, voice=None):
+    """Her voice (or another kokoro `voice`), her ears and an agent using them, all closed afterwards.
 
     Yields the agent, its silence timer and the microphone's mute function.
     Register a flow on the agent, then load() it and start_listening().
     """
     # We bring our own synthesizer because AgentFlow.language() sets the
     # language for both listening and speaking, and hers can differ from yours.
-    voice = configured_voice(monitor)
+    voice = configured_voice(monitor, voice)
 
     # Our own microphone, so Patience hears when you start talking again.
     # The agent listens to it instead of opening its own.
@@ -537,9 +530,11 @@ def assistant(debug=False, monitor=None):
         voice.close()
 
 
-def configured_voice(monitor=None):
-    voice = ScopeVoice(monitor) if monitor else TextToSpeech()
-    return voice.language(SETTINGS["assistant_language"]).voice(SETTINGS["assistant_voice"])
+def configured_voice(monitor=None, voice=None):
+    """A synthesizer for her voice, or another kokoro `voice`, in the language it speaks."""
+    voice = voice or SETTINGS["assistant_voice"]
+    synthesizer = ScopeVoice(monitor) if monitor else TextToSpeech()
+    return synthesizer.language(config.language_of(voice)).voice(voice)
 
 
 def run_assistant(debug=False, visualizer=True):
@@ -565,29 +560,6 @@ def run_assistant(debug=False, visualizer=True):
                     pass
 
 
-def main():
-    """`uv run main.py`; `calypso-cli assistant` and `calypso-cli config` do the same."""
-    parser = argparse.ArgumentParser(description="Calypso, a voice-controlled assistant.")
-    parser.add_argument("--no-visualizer", action="store_true", help="use the plain conversation log")
-    parser.add_argument(
-        "--debug",
-        action="store_true",
-        help="beep whenever she has understood you or not, and print Jev's judgments",
-    )
-    parser.add_argument(
-        "--config",
-        action="store_true",
-        help="set her up in calypso.toml: names, languages, voice and wake-up phrase, tested live",
-    )
-    args = parser.parse_args()
-    try:
-        if args.config:
-            config.configure()  # No setup(): it can fix the settings setup() rejects.
-        else:
-            run_assistant(args.debug, not args.no_visualizer)
-    finally:
-        jev.close()
-
-
 if __name__ == "__main__":
-    main()
+    # The config file loads when this module does, before any --config could be read.
+    raise SystemExit("Run her with `uv run calypso-cli assistant`; add --config FILE for another config file.")
