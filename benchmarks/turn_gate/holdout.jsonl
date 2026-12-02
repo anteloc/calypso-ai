@@ -1,0 +1,30 @@
+{"id": "h-complete-calendar", "note": "complete question", "speech": [{"say": "what's on my schedule for friday", "pause": 3.5, "eos": true}]}
+{"id": "h-complete-music", "note": "complete command", "speech": [{"say": "play the latest album by adele", "pause": 3.5, "eos": true}]}
+{"id": "h-complete-convert", "note": "complete question with numbers", "speech": [{"say": "how many ounces are in a cup", "pause": 3.5, "eos": true}]}
+{"id": "h-complete-ok", "note": "one-word acknowledgement", "speech": [{"say": "okay", "pause": 3.5, "eos": true}]}
+{"id": "h-complete-so-yeah", "note": "closing with 'so yeah'", "speech": [{"say": "i think that's everything so yeah", "heard": "I think that's everything, so yeah.", "pause": 3.5, "eos": true}]}
+{"id": "h-complete-navigation", "note": "complete command", "speech": [{"say": "take me to the airport avoiding tolls", "heard": "Take me to the airport, avoiding tolls.", "pause": 3.5, "eos": true}]}
+{"id": "h-search-if-clause", "note": "conditional clause without its main clause", "speech": [{"say": "if it rains tomorrow", "pause": 1.4}, {"say": "remind me to bring an umbrella", "pause": 3.5, "eos": true}]}
+{"id": "h-search-comparative", "note": "comparative without its object", "speech": [{"say": "is it warmer today than", "pause": 1.6}, {"say": "it was yesterday", "pause": 3.5, "eos": true}]}
+{"id": "h-search-negation", "note": "negated command cut after the article", "speech": [{"say": "don't turn off the", "pause": 1.3}, {"say": "hallway light", "pause": 3.5, "eos": true}]}
+{"id": "h-search-quantity", "note": "number without its unit", "speech": [{"say": "add three", "pause": 1.2}, {"say": "pounds of apples to my cart", "pause": 3.5, "eos": true}]}
+{"id": "h-search-with", "note": "preposition 'with' then a long search", "speech": [{"say": "schedule a meeting with", "pause": 2.3}, {"say": "sarah and tom on monday", "heard": "Sarah and Tom on Monday.", "pause": 3.5, "eos": true}]}
+{"id": "h-search-which", "note": "relative pronoun left open", "speech": [{"say": "find the email which", "pause": 1.1}, {"say": "has the invoice attached", "pause": 3.5, "eos": true}]}
+{"id": "h-filler-you-know", "note": "trailing 'you know'", "speech": [{"say": "i'm looking for that recipe you know", "heard": "I'm looking for that recipe, you know.", "pause": 1.3}, {"say": "the one with the lemon chicken", "pause": 3.5, "eos": true}]}
+{"id": "h-filler-um-end", "note": "trailing 'um' after a verb phrase", "speech": [{"say": "can you text um", "heard": "Can you text um.", "pause": 1.5}, {"say": "my brother that i'm on my way", "pause": 3.5, "eos": true}]}
+{"id": "h-connector-then", "note": "'and then' at the end", "speech": [{"say": "preheat the oven and then", "pause": 1.4}, {"say": "set a timer for forty minutes", "pause": 3.5, "eos": true}]}
+{"id": "h-connector-although", "note": "subordinator at the end", "speech": [{"say": "book the flight although", "pause": 1.5}, {"say": "check the price first", "pause": 3.5, "eos": true}]}
+{"id": "h-announce-three-things", "note": "announces three items", "speech": [{"say": "i need three things", "pause": 1.2}, {"say": "milk", "pause": 0.6}, {"say": "bread", "pause": 0.6}, {"say": "and coffee", "pause": 3.5, "eos": true}]}
+{"id": "h-announce-second", "note": "'second' step announced by 'first'", "speech": [{"say": "first dim the lights", "heard": "First, dim the lights.", "pause": 1.3}, {"say": "then start the movie", "heard": "Then, start the movie.", "pause": 3.5, "eos": true}]}
+{"id": "h-announce-actually", "note": "'actually, wait' holds the floor", "speech": [{"say": "send it actually wait", "heard": "Send it. Actually, wait.", "pause": 1.6}, {"say": "add a subject line first", "pause": 3.5, "eos": true}]}
+{"id": "h-afterthought-too", "note": "afterthought within 0.4 s", "speech": [{"say": "lock the front door", "pause": 0.4}, {"say": "and the back door too", "pause": 3.5, "eos": true}]}
+{"id": "h-afterthought-thanks", "note": "'thanks' within 0.5 s", "speech": [{"say": "what's the forecast for tonight", "pause": 0.5}, {"say": "thanks", "pause": 3.5, "eos": true}]}
+{"id": "h-correction-sorry", "note": "self-correction with 'sorry'", "speech": [{"say": "call the office sorry", "heard": "Call the office. Sorry.", "pause": 0.5}, {"say": "call the doctor's office", "pause": 3.5, "eos": true}]}
+{"id": "h-session-followup", "note": "elliptical follow-up needing context", "speech": [{"say": "what's the weather in boston", "pause": 2.0, "eos": true}, {"say": "and in chicago", "pause": 3.5, "eos": true}]}
+{"id": "h-session-louder", "note": "one-word follow-up command", "speech": [{"say": "play some music", "pause": 2.2, "eos": true}, {"say": "louder", "pause": 3.5, "eos": true}]}
+{"id": "h-session-search-then-done", "note": "search, then a second complete request", "speech": [{"say": "set an alarm for", "pause": 1.5}, {"say": "six forty five", "pause": 2.2, "eos": true}, {"say": "and turn off the heater", "pause": 3.5, "eos": true}]}
+{"id": "h-noise-during-search", "note": "throat clear during a word search", "speech": [{"say": "remind me about the", "pause": 0.5}, {"noise": 0.4, "pause": 0.9}, {"say": "dentist appointment", "pause": 3.5, "eos": true}]}
+{"id": "h-noise-after-done", "note": "cough after a complete question", "speech": [{"say": "how long is the drive to denver", "pause": 0.6, "eos": true}, {"noise": 0.35, "pause": 3.5}]}
+{"id": "h-trail-off-the", "note": "trails off on 'the' and gives up", "speech": [{"say": "open the", "pause": 4.5, "eos": "timeout"}]}
+{"id": "h-trail-off-so", "note": "trails off on 'so'", "speech": [{"say": "i was thinking that maybe we could so", "pause": 4.5, "eos": "timeout"}]}
+{"id": "h-ambiguous-mid", "note": "complete, 0.9 s, then an addition", "speech": [{"say": "turn up the volume", "pause": 0.9, "eos": "either"}, {"say": "a little more", "pause": 3.5, "eos": true}]}

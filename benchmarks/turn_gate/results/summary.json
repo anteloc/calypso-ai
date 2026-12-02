@@ -1,0 +1,642 @@
+{
+  "general": {
+    "n": 100,
+    "completed": 100,
+    "ambiguous": [],
+    "endpoint_metrics": {
+      "moon": {
+        "precision": 0.55,
+        "recall": 0.55,
+        "f1": 0.55
+      },
+      "gate": {
+        "precision": 0.6206896551724138,
+        "recall": 0.54,
+        "f1": 0.5775401069518716
+      }
+    },
+    "moon": {
+      "early": 45,
+      "correct": 55
+    },
+    "gate": {
+      "early": 33,
+      "correct": 54,
+      "missed": 13
+    },
+    "all_effect": {
+      "gained": 7,
+      "lost": 8,
+      "pp": -1.0,
+      "ci95": [
+        -7.29,
+        5.43
+      ]
+    },
+    "completed_effect": {
+      "gained": 7,
+      "lost": 8,
+      "pp": -1.0,
+      "ci95": [
+        -7.29,
+        5.43
+      ]
+    },
+    "rescued_early_completed": 7,
+    "joint_correct": 47,
+    "latency_ms_p50_p95": {
+      "moon": [
+        601.5,
+        860.3
+      ],
+      "gate": [
+        783.7,
+        1027.5
+      ],
+      "paired_added": [
+        145.2,
+        202.8
+      ]
+    }
+  },
+  "accented": {
+    "n": 100,
+    "completed": 100,
+    "ambiguous": [],
+    "endpoint_metrics": {
+      "moon": {
+        "precision": 0.5,
+        "recall": 0.5,
+        "f1": 0.5
+      },
+      "gate": {
+        "precision": 0.5714285714285714,
+        "recall": 0.48,
+        "f1": 0.5217391304347826
+      }
+    },
+    "moon": {
+      "early": 50,
+      "correct": 50
+    },
+    "gate": {
+      "missed": 16,
+      "early": 36,
+      "correct": 48
+    },
+    "all_effect": {
+      "gained": 3,
+      "lost": 5,
+      "pp": -2.0,
+      "ci95": [
+        -8.0,
+        3.0
+      ]
+    },
+    "completed_effect": {
+      "gained": 3,
+      "lost": 5,
+      "pp": -2.0,
+      "ci95": [
+        -8.0,
+        3.0
+      ]
+    },
+    "rescued_early_completed": 3,
+    "joint_correct": 45,
+    "latency_ms_p50_p95": {
+      "moon": [
+        605.4,
+        742.4
+      ],
+      "gate": [
+        748.2,
+        901.5
+      ],
+      "paired_added": [
+        144.9,
+        185.1
+      ]
+    }
+  },
+  "short_turns": {
+    "n": 100,
+    "completed": 50,
+    "ambiguous": [],
+    "endpoint_metrics": {
+      "moon": {
+        "precision": 0.6097560975609756,
+        "recall": 1.0,
+        "f1": 0.7575757575757576
+      },
+      "gate": {
+        "precision": 0.7704918032786885,
+        "recall": 0.94,
+        "f1": 0.8468468468468469
+      }
+    },
+    "moon": {
+      "correct": 50,
+      "held": 18,
+      "early": 32
+    },
+    "gate": {
+      "correct": 47,
+      "held": 35,
+      "early": 14,
+      "missed": 3,
+      "quit": 1
+    },
+    "all_effect": {
+      "gained": 17,
+      "lost": 3,
+      "pp": 14.0,
+      "ci95": [
+        7.0,
+        21.0
+      ]
+    },
+    "completed_effect": {
+      "gained": 0,
+      "lost": 3,
+      "pp": -6.0,
+      "ci95": [
+        -12.05,
+        0.0
+      ]
+    },
+    "rescued_early_completed": 0,
+    "joint_correct": 47,
+    "latency_ms_p50_p95": {
+      "moon": [
+        544.6,
+        778.2
+      ],
+      "gate": [
+        699.4,
+        999.5
+      ],
+      "paired_added": [
+        154.1,
+        225.0
+      ]
+    }
+  },
+  "scripted": {
+    "n": 32,
+    "completed": 30,
+    "ambiguous": [
+      {
+        "id": "h-ambiguous-mid",
+        "group": "scripted",
+        "cluster": "h-ambiguous-mid",
+        "complete": true,
+        "ambiguous": true,
+        "moon": "allowed",
+        "gate": "allowed",
+        "moon_ms": null,
+        "gate_ms": null,
+        "completion_only": "allowed",
+        "completion_only_ms": null
+      }
+    ],
+    "endpoint_metrics": {
+      "moon": {
+        "precision": 0.40625,
+        "recall": 0.43333333333333335,
+        "f1": 0.41935483870967744
+      },
+      "gate": {
+        "precision": 0.6153846153846154,
+        "recall": 0.5333333333333333,
+        "f1": 0.5714285714285714
+      }
+    },
+    "moon": {
+      "correct": 13,
+      "early": 19
+    },
+    "gate": {
+      "correct": 16,
+      "held": 1,
+      "missed": 5,
+      "early": 10
+    },
+    "all_effect": {
+      "gained": 7,
+      "lost": 3,
+      "pp": 12.5,
+      "ci95": [
+        -6.06,
+        32.26
+      ]
+    },
+    "completed_effect": {
+      "gained": 6,
+      "lost": 3,
+      "pp": 10.0,
+      "ci95": [
+        -9.38,
+        30.0
+      ]
+    },
+    "rescued_early_completed": 6,
+    "joint_correct": 10,
+    "latency_ms_p50_p95": {
+      "moon": [
+        617.7,
+        809.6
+      ],
+      "gate": [
+        783.5,
+        1004.8
+      ],
+      "paired_added": [
+        150.0,
+        260.8
+      ]
+    }
+  },
+  "recorded": {
+    "n": 300,
+    "completed": 250,
+    "ambiguous": [],
+    "endpoint_metrics": {
+      "moon": {
+        "precision": 0.549645390070922,
+        "recall": 0.62,
+        "f1": 0.5827067669172933
+      },
+      "gate": {
+        "precision": 0.6422413793103449,
+        "recall": 0.596,
+        "f1": 0.6182572614107884
+      }
+    },
+    "moon": {
+      "early": 127,
+      "correct": 155,
+      "held": 18
+    },
+    "gate": {
+      "early": 83,
+      "correct": 149,
+      "missed": 32,
+      "held": 35,
+      "quit": 1
+    },
+    "all_effect": {
+      "gained": 27,
+      "lost": 16,
+      "pp": 3.67,
+      "ci95": [
+        0.0,
+        7.42
+      ]
+    },
+    "completed_effect": {
+      "gained": 10,
+      "lost": 16,
+      "pp": -2.4,
+      "ci95": [
+        -6.0,
+        1.2
+      ]
+    },
+    "rescued_early_completed": 10,
+    "joint_correct": 139,
+    "latency_ms_p50_p95": {
+      "moon": [
+        580.3,
+        817.6
+      ],
+      "gate": [
+        743.6,
+        1018.7
+      ],
+      "paired_added": [
+        147.4,
+        200.1
+      ]
+    }
+  },
+  "completion_only": {
+    "general": {
+      "n": 100,
+      "completed": 100,
+      "ambiguous": [],
+      "endpoint_metrics": {
+        "moon": {
+          "precision": 0.55,
+          "recall": 0.55,
+          "f1": 0.55
+        },
+        "gate": {
+          "precision": 0.6170212765957447,
+          "recall": 0.58,
+          "f1": 0.5979381443298969
+        }
+      },
+      "moon": {
+        "early": 45,
+        "correct": 55
+      },
+      "gate": {
+        "early": 36,
+        "correct": 58,
+        "missed": 6
+      },
+      "all_effect": {
+        "gained": 6,
+        "lost": 3,
+        "pp": 3.0,
+        "ci95": [
+          -2.86,
+          8.91
+        ]
+      },
+      "completed_effect": {
+        "gained": 6,
+        "lost": 3,
+        "pp": 3.0,
+        "ci95": [
+          -2.86,
+          8.91
+        ]
+      },
+      "rescued_early_completed": 6,
+      "joint_correct": 52,
+      "latency_ms_p50_p95": {
+        "moon": [
+          600.7,
+          859.5
+        ],
+        "gate": [
+          763.2,
+          1027.4
+        ],
+        "paired_added": [
+          144.1,
+          197.3
+        ]
+      }
+    },
+    "accented": {
+      "n": 100,
+      "completed": 100,
+      "ambiguous": [],
+      "endpoint_metrics": {
+        "moon": {
+          "precision": 0.5,
+          "recall": 0.5,
+          "f1": 0.5
+        },
+        "gate": {
+          "precision": 0.5869565217391305,
+          "recall": 0.54,
+          "f1": 0.5625
+        }
+      },
+      "moon": {
+        "early": 50,
+        "correct": 50
+      },
+      "gate": {
+        "correct": 54,
+        "early": 38,
+        "missed": 8
+      },
+      "all_effect": {
+        "gained": 7,
+        "lost": 3,
+        "pp": 4.0,
+        "ci95": [
+          -2.0,
+          10.0
+        ]
+      },
+      "completed_effect": {
+        "gained": 7,
+        "lost": 3,
+        "pp": 4.0,
+        "ci95": [
+          -2.0,
+          10.0
+        ]
+      },
+      "rescued_early_completed": 7,
+      "joint_correct": 47,
+      "latency_ms_p50_p95": {
+        "moon": [
+          607.6,
+          754.9
+        ],
+        "gate": [
+          750.5,
+          934.7
+        ],
+        "paired_added": [
+          145.0,
+          190.8
+        ]
+      }
+    },
+    "short_turns": {
+      "n": 100,
+      "completed": 50,
+      "ambiguous": [],
+      "endpoint_metrics": {
+        "moon": {
+          "precision": 0.6097560975609756,
+          "recall": 1.0,
+          "f1": 0.7575757575757576
+        },
+        "gate": {
+          "precision": 0.7424242424242424,
+          "recall": 0.98,
+          "f1": 0.8448275862068966
+        }
+      },
+      "moon": {
+        "correct": 50,
+        "held": 18,
+        "early": 32
+      },
+      "gate": {
+        "correct": 49,
+        "held": 33,
+        "early": 17,
+        "missed": 1
+      },
+      "all_effect": {
+        "gained": 15,
+        "lost": 1,
+        "pp": 14.0,
+        "ci95": [
+          8.0,
+          21.0
+        ]
+      },
+      "completed_effect": {
+        "gained": 0,
+        "lost": 1,
+        "pp": -2.0,
+        "ci95": [
+          -6.0,
+          0.0
+        ]
+      },
+      "rescued_early_completed": 0,
+      "joint_correct": 49,
+      "latency_ms_p50_p95": {
+        "moon": [
+          545.0,
+          778.1
+        ],
+        "gate": [
+          703.4,
+          993.3
+        ],
+        "paired_added": [
+          154.1,
+          223.3
+        ]
+      }
+    },
+    "scripted": {
+      "n": 32,
+      "completed": 30,
+      "ambiguous": [
+        {
+          "id": "h-ambiguous-mid",
+          "group": "scripted",
+          "cluster": "h-ambiguous-mid",
+          "complete": true,
+          "ambiguous": true,
+          "moon": "allowed",
+          "gate": "allowed",
+          "moon_ms": null,
+          "gate_ms": null
+        }
+      ],
+      "endpoint_metrics": {
+        "moon": {
+          "precision": 0.40625,
+          "recall": 0.43333333333333335,
+          "f1": 0.41935483870967744
+        },
+        "gate": {
+          "precision": 0.6428571428571429,
+          "recall": 0.6,
+          "f1": 0.6206896551724138
+        }
+      },
+      "moon": {
+        "correct": 13,
+        "early": 19
+      },
+      "gate": {
+        "correct": 18,
+        "held": 1,
+        "missed": 3,
+        "early": 10
+      },
+      "all_effect": {
+        "gained": 9,
+        "lost": 3,
+        "pp": 18.75,
+        "ci95": [
+          -2.78,
+          40.0
+        ]
+      },
+      "completed_effect": {
+        "gained": 8,
+        "lost": 3,
+        "pp": 16.67,
+        "ci95": [
+          -3.33,
+          39.29
+        ]
+      },
+      "rescued_early_completed": 8,
+      "joint_correct": 10,
+      "latency_ms_p50_p95": {
+        "moon": [
+          617.7,
+          809.6
+        ],
+        "gate": [
+          783.5,
+          1004.8
+        ],
+        "paired_added": [
+          150.0,
+          260.8
+        ]
+      }
+    },
+    "recorded": {
+      "n": 300,
+      "completed": 250,
+      "ambiguous": [],
+      "endpoint_metrics": {
+        "moon": {
+          "precision": 0.549645390070922,
+          "recall": 0.62,
+          "f1": 0.5827067669172933
+        },
+        "gate": {
+          "precision": 0.6388888888888888,
+          "recall": 0.644,
+          "f1": 0.6414342629482072
+        }
+      },
+      "moon": {
+        "early": 127,
+        "correct": 155,
+        "held": 18
+      },
+      "gate": {
+        "early": 91,
+        "correct": 161,
+        "missed": 15,
+        "held": 33
+      },
+      "all_effect": {
+        "gained": 28,
+        "lost": 7,
+        "pp": 7.0,
+        "ci95": [
+          3.58,
+          10.72
+        ]
+      },
+      "completed_effect": {
+        "gained": 13,
+        "lost": 7,
+        "pp": 2.4,
+        "ci95": [
+          -0.89,
+          5.9
+        ]
+      },
+      "rescued_early_completed": 13,
+      "joint_correct": 148,
+      "latency_ms_p50_p95": {
+        "moon": [
+          589.1,
+          813.0
+        ],
+        "gate": [
+          746.6,
+          1012.6
+        ],
+        "paired_added": [
+          147.3,
+          205.7
+        ]
+      }
+    }
+  }
+}

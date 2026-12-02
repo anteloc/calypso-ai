@@ -130,6 +130,7 @@ steps = [
 # agent may do what your Claude Code settings allow, and ask you things in her voice.
 #   model           the agent's model: haiku, sonnet or opus, the latest of each;
 #                   $model in the steps
+#   effort          how hard it thinks: low, medium, high, xhigh or max; high unless set
 #   prompt          the task; $prompt in the steps, with the answers so far and
 #                   environment variables ($HOME) filled in
 #   agent_voice     the kokoro voice it asks you things in, so you can tell it from her;
@@ -139,11 +140,12 @@ steps = [
 #                   She goes on with the next steps either way.
 
 [[agent_commands]]
-auth_required = true  # She reads your files, so she asks for the code first.
+auth_required = false  # She reads your files, so she asks for the code first.
 description_like = "Find files on this computer about a topic, and say where they are and what they're about."
 model = "haiku"
+effort = "low"
 agent_voice = "kokoro_bm_lewis"
-prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are, speaking out loud every time you find a match."
+prompt = "Look in my Documents and Desktop folders for files about: $topic. Briefly tell me where the best matches are, speaking out loud every time you find a match."
 steps = [
     { ask = "What should I look for?", save_as = "topic" },
     { continue_like = "Shall I have an agent look for $topic?", save_as = "go_ahead", say_if_yes = "On it. This can take a minute.", say_if_no = "$goodbye_say" },

@@ -26,11 +26,12 @@ import config
 # Run steps run with no shell. This one appends its arguments after the first,
 # a file, joined by |.
 RECORD = "import sys\nwith open(sys.argv[1], 'a') as out:\n    out.write('|'.join(sys.argv[2:]))\n"
-# A stand-in for commands/agents.py: reports its prompt and voice, and exits with
+# A stand-in for commands/agents.py: reports its prompt, effort and voice, and exits with
 # the status the prompt ends with.
 AGENT = (
     "import sys\nargs = sys.argv\nprompt = args[args.index('--prompt') + 1]\n"
-    "print(prompt, 'in', args[args.index('--voice') + 1])\nsys.exit(int(prompt[-1]))\n"
+    "print(prompt, 'with', args[args.index('--effort') + 1], 'in', args[args.index('--voice') + 1])\n"
+    "sys.exit(int(prompt[-1]))\n"
 )
 SAYS_YES = ("sure", "Tango Delta 660")  # What the fake Jev takes for yes: to go on, or the code.
 
@@ -316,7 +317,9 @@ class ConversationTests(unittest.TestCase):
             agent = Path(directory) / "agents.py"
             agent.write_text(AGENT)
             self.enterContext(patch("main.AGENTS", agent))
-            self.command |= {"model": "haiku", "prompt": "tidy $place with $model", "agent_voice": "kokoro_bm_lewis"}
+            self.command |= {
+                "model": "haiku", "effort": "low", "prompt": "tidy $place with $model", "agent_voice": "kokoro_bm_lewis"
+            }
             self.steps = [
                 {"ask": "Where?", "save_as": "place"},
                 {"run_agent": "$prompt, exit $code", "save_as": "report", "status_as": "status"},
@@ -326,7 +329,7 @@ class ConversationTests(unittest.TestCase):
                 with self.subTest(status=status), patch.dict(os.environ, code=code):
                     with self.assertLogs("calypso", "ERROR") if status == "failed" else nullcontext():
                         self.hear("Calypso", "tidy up", "the desk")
-                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with haiku, exit {code} in kokoro_bm_lewis")
+                    self.assertEqual(self.spoken[-1], f"{status}: tidy the desk with haiku, exit {code} with low in kokoro_bm_lewis")
             self.assertEqual(self.mic_muting, [True, False] * 3)
 
 
@@ -362,6 +365,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(settings["ask_again_say"], ["I heard $speech. Say it again?"])
         self.assertEqual(config.one_of(settings, "ask_again_say", "noise"), "I heard noise. Say it again?")
         self.assertEqual(document["commands"], [])
+        self.assertEqual(document["agent_commands"][0]["effort"], "high")
         self.assertEqual(document["agent_commands"][0]["agent_voice"], "kokoro_bm_lewis")
 
     def test_a_voice_sets_the_language_it_speaks(self):
@@ -393,11 +397,12 @@ class ConfigTests(unittest.TestCase):
             {"say": "$status: $report"},
         ]
         agent = {"description_like": "Tidy", "model": "sonnet", "prompt": "Tidy $HOME", "steps": steps}
-        self.validate(agent_commands=[agent | {"auth_required": True, "agent_voice": "kokoro_am_adam"}], auth_code_like="Tango six")
+        self.validate(agent_commands=[agent | {"auth_required": True, "effort": "xhigh", "agent_voice": "kokoro_am_adam"}], auth_code_like="Tango six")
         for where, commands, agents, error in (
             ("command 1", [agent | {"steps": steps[1:2]}], [], "unknown key model"),
             ("command 1", [{"description_like": "Tidy", "steps": steps[1:2]}], [], "belong in \\[\\[agent_commands\\]\\]"),
             ("agent command 1", [], [agent | {"model": "claude-opus-5-5"}], "set model to haiku, sonnet or opus"),
+            ("agent command 1", [], [agent | {"effort": "extreme"}], "set effort to low, medium, high, xhigh or max"),
             ("agent command 1", [], [agent | {"prompt": " "}], "provide the prompt"),
             ("agent command 1", [], [agent | {"agent_voice": "piper_en_GB-alan-low"}], "agent_voice is one of Moonshine's kokoro voices"),
             ("agent command 1", [], [agent | {"auth_required": True}], "set auth_code_like"),

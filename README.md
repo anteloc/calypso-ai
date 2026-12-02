@@ -214,13 +214,14 @@ To support another platform, add an executable with the same name, such as `comm
 
 ### Hand it to an agent
 
-An `[[agent_commands]]` entry hands a task to an AI agent, [Claude Code](https://claude.com/claude-code). It has a `description_like` and `steps`, like a command, plus a `model` and a `prompt`. The model is `haiku`, `sonnet` or `opus`, and Claude Code runs the latest of each. Both are available to its steps as `$model` and `$prompt`. An optional `agent_voice`, `kokoro_bm_lewis` unless you set another, is the voice the agent asks you things in. The prompt is filled in with the answers so far and environment variables.
+An `[[agent_commands]]` entry hands a task to an AI agent, [Claude Code](https://claude.com/claude-code). It has a `description_like` and `steps`, like a command, plus a `model` and a `prompt`. The model is `haiku`, `sonnet` or `opus`, and Claude Code runs the latest of each. Both are available to its steps as `$model` and `$prompt`. An optional `effort` sets how hard the agent thinks: `low`, `medium`, `high`, `xhigh` or `max`, as in `claude --effort`, and `high` unless you set another. An optional `agent_voice`, `kokoro_bm_lewis` unless you set another, is the voice the agent asks you things in. The prompt is filled in with the answers so far and environment variables.
 
 ```toml
 [[agent_commands]]
 auth_required = true
 description_like = "Find files on this computer about a topic, and say where they are and what they're about."
 model = "haiku"
+effort = "high"
 agent_voice = "kokoro_bm_lewis"
 prompt = "Look in my Documents and Desktop folders for files about: $topic. Tell me where the best matches are."
 steps = [
@@ -246,7 +247,7 @@ Her microphone is muted while the agent works.
 
 If you've turned on Claude Code's sandbox, it may block the microphone or Jev for those commands. If so, add `calypso-cli` to `sandbox.excludedCommands`.
 
-You can also run agents.py yourself. It prints the report and exits like grep: 0 if the task is done, 1 if it isn't, and 2 if the agent failed. Without `--voice`, the agent speaks in her voice.
+You can also run agents.py yourself. It prints the report and exits like grep: 0 if the task is done, 1 if it isn't, and 2 if the agent failed. Without `--voice`, the agent speaks in her voice, and without `--effort` it thinks with `high`.
 
 ```bash
 uv run commands/agents.py --model haiku --prompt "How many files are on my Desktop?"

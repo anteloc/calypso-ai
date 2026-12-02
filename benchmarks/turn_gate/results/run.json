@@ -1,0 +1,24 @@
+{
+  "dataset_revision": "ae834af9e9bddf73d1f550c190aaeb99bf31f523",
+  "seed": 20261202,
+  "voice": "kokoro_bm_george",
+  "block_size": 1024,
+  "sample_rate": 16000,
+  "model": "medium-streaming-en/quantized_26_11_02",
+  "architecture": "MEDIUM_STREAMING",
+  "platform": "macOS-15.6.1-arm64-arm-64bit-Mach-O",
+  "python": "3.13.9",
+  "threshold": 0.6,
+  "packages": {
+    "typesafe-sdk": "0.7.5",
+    "moonshine-voice": "0.1.6",
+    "numpy": "2.5.5",
+    "scipy": "1.16.3",
+    "pyarrow": "21.0.0"
+  },
+  "sha256": {
+    "main.py": "1dadf25504038099e84a9991f173cd4d0be9f87390e7094eac571dee9026604c",
+    "calypso.toml": "baa7b21633b5a112643d27eb0d7ebfb2901e84000dda21d55e3a21d8cbcfebd6",
+    "benchmarks/turn_gate/holdout.jsonl": "96ffeae4074286500de1dd52a56b5cfba58e9e0b3577d530bfbcf96e2d460a8b"
+  }
+}

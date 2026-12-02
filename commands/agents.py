@@ -19,6 +19,8 @@ from pathlib import Path
 
 # Claude Code's aliases for the latest of each model.
 MODELS = ["haiku", "sonnet", "opus"]
+# How hard it thinks: Claude Code's effort levels, lowest first.
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 
 # What the agent may do besides what your Claude Code settings allow: talk to you.
 VOICE = ["Bash(calypso-cli transcribe *)", "Bash(calypso-cli say *)"]
@@ -53,14 +55,14 @@ REPORT = {
 }
 
 
-def run_claude(model, prompt, voice, timeout):
-    """Have Claude Code do `prompt`, talking to you in `voice` (Calypso's if None).
+def run_claude(model, effort, prompt, voice, timeout):
+    """Have Claude Code do `prompt` with `effort`, talking to you in `voice` (Calypso's if None).
     Returns whether it's done, and its report.
 
     Raises RuntimeError, saying why, if the agent couldn't run or report.
     """
     command = [
-        "claude", "-p", "--model", model, "--output-format", "json",
+        "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json",
         "--permission-mode", "dontAsk", "--allowedTools", *VOICE,
         "--append-system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(REPORT),
     ]
@@ -93,12 +95,15 @@ def main():
     parser.add_argument(
         "--model", required=True, choices=MODELS, help="the Claude model: the latest haiku, sonnet or opus"
     )
+    parser.add_argument(
+        "--effort", default="high", choices=EFFORTS, help="how hard it thinks, as in claude --effort (default: high)"
+    )
     parser.add_argument("--prompt", required=True, help="the task, in your own words")
     parser.add_argument("--voice", help="the kokoro voice it asks you things in (default: Calypso's)")
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait for the agent (default: 600)")
     args = parser.parse_args()
     try:
-        done, report = run_claude(args.model, args.prompt, args.voice, args.timeout)
+        done, report = run_claude(args.model, args.effort, args.prompt, args.voice, args.timeout)
     except RuntimeError as error:
         print(error)
         sys.exit(2)

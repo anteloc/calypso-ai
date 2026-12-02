@@ -45,7 +45,7 @@ class AgentTests(unittest.TestCase):
         claude.write_text(CLAUDE.format(python=sys.executable))
         claude.chmod(0o755)
 
-    def agent(self, reply, path=None, voice=None):
+    def agent(self, reply, path=None, voice=None, effort=None):
         """Run agents.py with the stand-in claude replying `reply`; its exit status and stdout."""
         env = {key: value for key, value in os.environ.items() if key != "CALYPSO_VOICE"} | {
             "PATH": path if path is not None else f"{self.directory}{os.pathsep}{os.environ['PATH']}",
@@ -54,7 +54,7 @@ class AgentTests(unittest.TestCase):
         }
         result = subprocess.run(
             [sys.executable, COMMANDS / "agents.py", "--model", "sonnet", "--prompt", "Tidy my desk",
-             *(["--voice", voice] if voice else [])],
+             *(["--voice", voice] if voice else []), *(["--effort", effort] if effort else [])],
             capture_output=True, text=True, env=env,
         )
         return result.returncode, result.stdout.strip()
@@ -73,10 +73,12 @@ class AgentTests(unittest.TestCase):
         self.agent({"structured_output": {"done": True, "report": "Done."}})
         call = json.loads((self.directory / "call.json").read_text())
         self.assertIsNone(call["voice"])  # So calypso-cli speaks in hers.
-        self.agent({"structured_output": {"done": True, "report": "Done."}}, voice="kokoro_bm_lewis")
+        self.assertEqual(call["argv"][call["argv"].index("--effort") + 1], "high")
+        self.agent({"structured_output": {"done": True, "report": "Done."}}, voice="kokoro_bm_lewis", effort="max")
         call = json.loads((self.directory / "call.json").read_text())
         self.assertEqual(call["voice"], "kokoro_bm_lewis")
         argv = call["argv"]
+        self.assertEqual(argv[argv.index("--effort") + 1], "max")
         self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
         self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
         allowed = argv[argv.index("--allowedTools") + 1:argv.index("--append-system-prompt")]

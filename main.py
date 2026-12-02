@@ -388,7 +388,7 @@ def converse(d, patience, mute):
             prompt = config.fill(step["run_agent"], SETTINGS, speech, os.environ | answers)
             with muted(mute):  # Also while the agent asks you things with calypso-cli.
                 report, status = hand_over(
-                    command["model"], prompt, command["agent_voice"], environment(speech, answers), patience.monitor
+                    command["model"], command["effort"], prompt, command["agent_voice"], environment(speech, answers), patience.monitor
                 )
             answers[step["save_as"]] = report
             if "status_as" in step:
@@ -436,15 +436,15 @@ def program(line, names):
     return args
 
 
-def hand_over(model, prompt, voice, env, monitor):
+def hand_over(model, effort, prompt, voice, env, monitor):
     """Hand `prompt` to an agent with commands/agents.py, which exits like grep.
 
-    The agent asks you things in `voice`. Returns its report, and "done", "not
+    The agent thinks with `effort`, and asks you things in `voice`. Returns its report, and "done", "not
     done" or "failed".
     """
     with command_output(monitor) as streams:
         result = subprocess.run(
-            [sys.executable, AGENTS, "--model", model, "--prompt", prompt, "--voice", voice],
+            [sys.executable, AGENTS, "--model", model, "--effort", effort, "--prompt", prompt, "--voice", voice],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=streams.get("stderr"), text=True, env=env,
         )
     report = result.stdout.strip()

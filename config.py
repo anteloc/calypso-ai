@@ -75,9 +75,12 @@ RENAMED = {
 FAMILIES = (("commands", "command"), ("agent_commands", "agent command"))
 # The keys a command may have, and an agent command.
 COMMAND_KEYS = {"description_like", "auth_required", "steps"}
-AGENT_KEYS = COMMAND_KEYS | {"model", "prompt", "agent_voice"}
+AGENT_KEYS = COMMAND_KEYS | {"model", "effort", "prompt", "agent_voice"}
 # An agent command's model: Claude Code's aliases for the latest of each. agents.py takes the same.
 MODELS = ("haiku", "sonnet", "opus")
+# How hard it thinks: Claude Code's effort levels, lowest first (claude --effort). agents.py takes the same.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+AGENT_EFFORT = "high"  # Unless effort names another.
 AGENT_VOICE = "kokoro_bm_lewis"  # The voice agents ask you things in, unless agent_voice names another.
 
 # Each kind of step, named by its key: the keys it needs, then the keys it may add.
@@ -99,8 +102,8 @@ RUN_NAMES = {"speech", "user_name", "assistant_name"}
 def load():
     """The config file's tables, checked: "assistant", "commands" and "agent_commands".
 
-    "assistant" holds her settings, and each agent command its agent_voice, with
-    the defaults for any they leave out.
+    "assistant" holds her settings, and each agent command its effort and
+    agent_voice, with the defaults for any they leave out.
     """
     try:
         document = tomllib.loads(PATH.read_text())
@@ -122,6 +125,7 @@ def load():
     document.setdefault("agent_commands", [])
     validate_commands(document)
     for command in document["agent_commands"]:
+        command.setdefault("effort", AGENT_EFFORT)
         command.setdefault("agent_voice", AGENT_VOICE)
     return document
 
@@ -187,6 +191,9 @@ def validate_command(command, settings, where, agent):
         raise SystemExit(f"{where}: set auth_code_like, the code auth_required asks for.")
     if agent and command.get("model") not in MODELS:
         raise SystemExit(f"{where}: set model to {', '.join(MODELS[:-1])} or {MODELS[-1]}, the latest of each.")
+    # Claude Code ignores an effort it doesn't know, with only a warning, so it's caught here.
+    if agent and command.get("effort", AGENT_EFFORT) not in EFFORTS:
+        raise SystemExit(f"{where}: set effort to {', '.join(EFFORTS[:-1])} or {EFFORTS[-1]}.")
     if agent and not is_text(command.get("prompt")):
         raise SystemExit(f"{where}: provide the prompt to hand to the agent.")
     if agent:
